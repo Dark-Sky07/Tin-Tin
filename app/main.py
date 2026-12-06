@@ -6,8 +6,10 @@ from app.database import init_db
 from app.handlers.user import start, menu_callback, check_online_payment
 from app.handlers.admin import admin_callback, admin_text, admin_command
 from app.utils.helpers import is_admin
+from app.utils.security import install_log_redaction
 
 logging.basicConfig(level=getattr(logging, settings.LOG_LEVEL.upper(), logging.INFO), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+install_log_redaction()
 log = logging.getLogger(__name__)
 
 async def post_init(app: Application):
@@ -24,7 +26,7 @@ def main():
     app = Application.builder().token(settings.BOT_TOKEN).post_init(post_init).build()
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("adminhelp", admin_command))
-    for command in ("addplan", "addpanel", "mapplan", "addcard", "testpanel", "setgateway"):
+    for command in ("addplan", "addpanel", "mapplan", "addcard", "testpanel", "setgateway", "cancel"):
         app.add_handler(CommandHandler(command, admin_command))
     app.add_handler(CallbackQueryHandler(admin_callback, pattern=r"^adm:"))
     app.add_handler(CallbackQueryHandler(menu_callback))

@@ -13,8 +13,23 @@ from sqlalchemy import (
 from sqlalchemy.orm import declarative_base, relationship, sessionmaker
 
 from app.config import settings
+from app.utils.security import EncryptedString, EncryptedText, get_cipher, redact, register_secret
 
 logger = logging.getLogger(__name__)
+
+# Setting keys whose values must be encrypted at rest in the settings table.
+SECRET_SETTING_KEYS = {
+    "zarinpal_merchant",
+    "payir_api",
+    "nextpay_api",
+    "idpay_api",
+    "zibal_api",
+    "payping_api",
+    "nowpayments_api",
+    "plisio_api",
+    "nowpayments_ipn_secret",
+    "license_server_token",
+}
 
 Base = declarative_base()
 
@@ -58,8 +73,9 @@ class Panel(Base):
     panel_type = Column(String(32), default="marzban")
     base_url = Column(String(512), nullable=False)
     username = Column(String(128), nullable=True)
-    password = Column(String(256), nullable=True)
-    api_token = Column(Text, nullable=True)  # for 3x-ui API token
+    password = Column(EncryptedString(512), nullable=True)
+    api_token = Column(EncryptedText, nullable=True)  # for 3x-ui API token
+    subscription_base_url = Column(String(512), nullable=True)  # optional public sub URL override
     is_active = Column(Boolean, default=True)
     priority = Column(Integer, default=1)  # lower = higher priority
     max_users = Column(Integer, default=0)  # 0 = unlimited
@@ -210,9 +226,14 @@ class License(Base):
     __tablename__ = "licenses"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    key = Column(String(128), unique=True, nullable=False)
+    key = Column(String(512), unique=True, nullable=False)
+    key_hash = Column(String(64), unique=True, nullable=True, index=True)
+    license_id = Column(String(128), nullable=True)
     hwid = Column(String(128), nullable=True)
     expire_at = Column(DateTime, nullable=True)
+    verified_at = Column(DateTime, nullable=True)
+    cache_until = Column(DateTime, nullable=True)
+    payload = Column(JSON, nullable=True)
     is_active = Column(Boolean, default=True)
     created_at = Column(DateTime, default=_utcnow)
 
@@ -230,9 +251,31 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 
 def init_db():
-    Base.metadata.create_all(bind=engine)
-    logger.info("Database initialized: %s", settings.DATABASE_URL)
+    for sec in (
+        settings.BOT_TOKEN,
+        settings.ZARINPAL_MERCHANT_ID,
+        settings.PAYIR_API_KEY,
+        settings.NEXTPAY_API_KEY,
+        settings.IDPAY_API_KEY,
+        settings.ZIBAL_API_KEY,
+        settings.PAYPING_API_KEY,
+        settings.NOWPAYMENTS_API_KEY,
+        settings.PLISIO_API_KEY,
+    ):
+        register_secret(sec)
+    if settings.AUTO_MIGRATE:
+        from app.migrations import run_migrations
+        run_migrations(engine)
+    else:
+        Base.metadata.create_all(bind=engine)
+    logger.info("Database initialized: %s", redact(settings.DATABASE_URL))
     _seed_defaults()
+    if settings.LICENSE_KEY:
+        from app.licensing import activate_license, get_edition, Edition
+        if get_edition() != Edition.VIP:
+            ok, msg = activate_license(settings.LICENSE_KEY)
+            if not ok:
+                logger.warning("LICENSE_KEY from env was not activated: %s", msg)
 
 
 def _seed_defaults():
@@ -261,18 +304,28 @@ def _seed_defaults():
             "nextpay_api": settings.NEXTPAY_API_KEY,
             "idpay_api": settings.IDPAY_API_KEY,
             "zibal_api": settings.ZIBAL_API_KEY,
+            "payping_api": settings.PAYPING_API_KEY,
             "nowpayments_api": settings.NOWPAYMENTS_API_KEY,
             "plisio_api": settings.PLISIO_API_KEY,
+            "nowpayments_ipn_secret": "",
             "maintenance_mode": "0",
             "force_join_enabled": "0",
             "force_join_channel": "",
+            "privacy_policy": "",
+            "terms_of_service": "",
+            "refund_policy": "",
+            "support_policy": "",
         }
+        cipher = get_cipher()
         for k, v in defaults.items():
+            stored = cipher.encrypt(v) if k in SECRET_SETTING_KEYS else v
             if not db.get(Setting, k):
-                db.add(Setting(key=k, value=v))
+                db.add(Setting(key=k, value=stored))
+                if k in SECRET_SETTING_KEYS and v:
+                    register_secret(v)
         db.commit()
 
-        # Ensure admin user exists
+        # Ensure admin user exists and always has admin flag when ADMIN_ID is set
         if settings.ADMIN_ID:
             admin = db.query(User).filter(User.telegram_id == settings.ADMIN_ID).first()
             if not admin:
@@ -284,6 +337,9 @@ def _seed_defaults():
                 ))
                 db.commit()
                 logger.info("Admin user seeded: %s", settings.ADMIN_ID)
+            elif not admin.is_admin:
+                admin.is_admin = True
+                db.commit()
     finally:
         db.close()
 
@@ -298,7 +354,14 @@ def get_setting(key: str, default: str = "") -> str:
     db = SessionLocal()
     try:
         row = db.get(Setting, key)
-        return row.value if row and row.value is not None else default
+        if not row or row.value is None:
+            return default
+        if key in SECRET_SETTING_KEYS:
+            val = get_cipher().decrypt(row.value)
+            if val:
+                register_secret(val)
+            return val if val is not None else default
+        return row.value
     finally:
         db.close()
 
@@ -306,12 +369,44 @@ def get_setting(key: str, default: str = "") -> str:
 def set_setting(key: str, value: str):
     db = SessionLocal()
     try:
+        stored = get_cipher().encrypt(value) if key in SECRET_SETTING_KEYS else value
+        if key in SECRET_SETTING_KEYS and value:
+            register_secret(value)
         row = db.get(Setting, key)
         if row:
-            row.value = value
+            row.value = stored
         else:
-            db.add(Setting(key=key, value=value))
+            db.add(Setting(key=key, value=stored))
         db.commit()
+    finally:
+        db.close()
+
+
+def encrypt_existing_secrets() -> dict[str, int]:
+    """Re-encrypt any legacy plaintext panel credentials and secret settings in place."""
+    cipher = get_cipher()
+    counts = {"panels": 0, "settings": 0}
+    db = SessionLocal()
+    try:
+        from sqlalchemy import text as sa_text
+        rows = db.execute(sa_text("SELECT id, password, api_token FROM panels")).fetchall()
+        for row_id, pwd, tok in rows:
+            new_pwd = cipher.encrypt(pwd) if pwd and not cipher.is_encrypted(pwd) else pwd
+            new_tok = cipher.encrypt(tok) if tok and not cipher.is_encrypted(tok) else tok
+            if new_pwd != pwd or new_tok != tok:
+                db.execute(
+                    sa_text("UPDATE panels SET password = :p, api_token = :t WHERE id = :i"),
+                    {"p": new_pwd, "t": new_tok, "i": row_id},
+                )
+                counts["panels"] += 1
+        for key in SECRET_SETTING_KEYS:
+            row = db.get(Setting, key)
+            if row and row.value and not cipher.is_encrypted(row.value):
+                register_secret(row.value)
+                row.value = cipher.encrypt(row.value)
+                counts["settings"] += 1
+        db.commit()
+        return counts
     finally:
         db.close()
 

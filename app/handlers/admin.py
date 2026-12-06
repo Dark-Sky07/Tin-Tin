@@ -5,6 +5,7 @@ from app.database import SessionLocal, Plan, Panel, Payment, User, UserConfig
 from app.licensing import get_edition, activate_license, get_license_info
 from app.utils.helpers import is_admin
 from app.utils.keyboards import admin_kb, back_kb
+from app.utils.security import redact
 
 async def admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
@@ -28,8 +29,38 @@ async def admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             text = "🖥 پنل‌ها\n" + ("\n".join(f"#{p.id} {p.name} ({p.panel_type}) — {'فعال' if p.is_active else 'غیرفعال'}" for p in panels) if panels else "هنوز پنلی ثبت نشده.")
             await q.edit_message_text(text + "\n\nبرای ثبت پنل، رکورد را در دیتابیس بسازید؛ فرم تعاملی در نسخه بعدی اضافه می‌شود.", reply_markup=back_kb("adm:main"))
         elif data == "adm:license":
+            from html import escape
             info = get_license_info()
-            await q.edit_message_text(f"نسخه فعلی: {info['edition']}\nانقضا: {info.get('expire_at') or '—'}\n\nبرای فعال‌سازی کلید را به صورت پیام برای بات ارسال کنید.", reply_markup=back_kb("adm:main"))
+            exp = info["expire_at"].strftime("%Y-%m-%d %H:%M") if info.get("expire_at") else "—"
+            err = f"\n⚠️ {escape(info['error'])}" if info.get("error") else ""
+            kb = InlineKeyboardMarkup([
+                [InlineKeyboardButton("🔑 فعال‌سازی لایسنس جدید", callback_data="adm:license:enter")],
+                *([ [InlineKeyboardButton("🗑 غیرفعال‌سازی لایسنس", callback_data="adm:license:off")] ] if info["edition"] == "VIP" else []),
+                [InlineKeyboardButton("🔙 بازگشت", callback_data="adm:main")],
+            ])
+            await q.edit_message_text(
+                f"🔑 <b>مدیریت لایسنس</b>\n\n"
+                f"نسخهٔ فعلی: <b>{info['edition']}</b>\n"
+                f"شناسهٔ لایسنس: <code>{escape(str(info.get('license_id') or '—'))}</code>\n"
+                f"انقضا: {exp}\n"
+                f"شناسهٔ نصب (HWID):\n<code>{escape(info['hwid'])}</code>{err}",
+                reply_markup=kb, parse_mode="HTML",
+            )
+        elif data == "adm:license:enter":
+            if update.effective_chat.type != "private":
+                await q.answer("فعال‌سازی لایسنس فقط در پیوی ربات انجام می‌شود.", show_alert=True)
+                return
+            context.user_data["awaiting_license"] = True
+            await q.edit_message_text(
+                "کلید لایسنس را ارسال کنید.\n"
+                "🔐 پیام حاوی کلید بلافاصله پس از پردازش از چت حذف می‌شود.\n"
+                "برای انصراف /cancel را بفرستید.",
+                reply_markup=back_kb("adm:license"),
+            )
+        elif data == "adm:license:off":
+            from app.licensing import deactivate_license
+            deactivate_license()
+            await q.edit_message_text("لایسنس غیرفعال شد؛ ربات به نسخهٔ FREE بازگشت.", reply_markup=back_kb("adm:main"))
         elif data == "adm:payments":
             rows = db.query(Payment).filter(Payment.status == "pending").order_by(Payment.created_at.desc()).limit(10).all()
             kb = [[InlineKeyboardButton(f"#{p.id} {p.gateway} {p.amount:,.0f}", callback_data=f"adm:payment:{p.id}")] for p in rows]
@@ -60,6 +91,17 @@ async def _deliver(context, uid, plan_id):
     from app.handlers.user import _deliver as deliver
     await deliver(context, uid, plan_id)
 
+async def _safe_delete_message(message) -> bool:
+    try:
+        await message.delete()
+        return True
+    except Exception:
+        return False
+
+
+SENSITIVE_COMMANDS = {"/addpanel", "/setgateway", "/addcard"}
+
+
 async def admin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     """Admin-only operational commands for configuring first release without DB shell access.
 
@@ -71,10 +113,25 @@ async def admin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
     /setgateway <setting_key>|<value>
     """
     if not is_admin(update.effective_user.id):
-        await update.message.reply_text("دسترسی ندارید.")
         return
     text = update.message.text or ""
-    command, _, raw = text.partition(" ")
+    command = text.split(maxsplit=1)[0].split("@")[0] if text else ""
+    _, _, raw = text.partition(" ")
+
+    if command == "/cancel":
+        context.user_data.clear()
+        await update.message.reply_text("عملیات لغو شد.")
+        return
+
+    if command in SENSITIVE_COMMANDS:
+        # Delete credentials from chat history immediately before doing anything else.
+        await _safe_delete_message(update.message)
+        if update.effective_chat.type != "private":
+            await update.effective_user.send_message(
+                "⚠️ پیام حاوی اطلاعات حساس حذف شد. دستورهای مربوط به رمز/توکن پنل و درگاه "
+                "فقط باید در پیوی همین ربات ارسال شوند، نه در گروه."
+            )
+            return
     try:
         if command == "/adminhelp":
             await update.message.reply_text(
@@ -135,20 +192,34 @@ async def admin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             elif command == "/setgateway":
                 from app.database import set_setting
                 p = raw.split("|", 1)
-                if len(p) != 2: raise ValueError("فرمت نادرست")
+                if len(p) != 2: raise ValueError("فرمت نادرست (کلید|مقدار)")
                 set_setting(p[0].strip(), p[1].strip())
-                await update.message.reply_text("تنظیم ذخیره شد.")
+                await update.message.reply_text(f"تنظیم `{p[0].strip()}` ذخیره شد. (پیام حاوی مقدار حذف شد)", parse_mode="Markdown")
             else:
                 await update.message.reply_text("دستور ناشناخته است. /adminhelp")
         finally:
             db.close()
+    except ValueError as exc:
+        await update.message.reply_text(f"خطای فرمت: {redact(exc)}. راهنما: /adminhelp")
     except Exception as exc:
-        await update.message.reply_text(f"خطا: {exc}. راهنما: /adminhelp")
+        import logging
+        logging.getLogger(__name__).exception("Admin command %s failed", command)
+        await update.message.reply_text("❌ خطا در پردازش دستور مدیریتی. جزئیات در لاگ سرور ثبت شد. راهنما: /adminhelp")
 
 
-async def admin_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    if not is_admin(update.effective_user.id): return
+async def admin_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
+    """Handle admin text input. Returns True if the message was consumed."""
+    if not is_admin(update.effective_user.id):
+        return False
     text = (update.message.text or "").strip()
-    if text.startswith("TNT-"):
+    is_license_input = context.user_data.pop("awaiting_license", False) or text.startswith(("TNT1.", "TNT-"))
+    if is_license_input:
+        if update.effective_chat.type != "private":
+            await _safe_delete_message(update.message)
+            await update.effective_user.send_message("⚠️ کلید لایسنس را فقط در پیوی ربات ارسال کنید. پیام گروه حذف شد.")
+            return True
+        await _safe_delete_message(update.message)
         ok, msg = activate_license(text)
-        await update.message.reply_text(msg)
+        await context.bot.send_message(update.effective_chat.id, msg, parse_mode="HTML" if "<code>" in msg else None)
+        return True
+    return False
