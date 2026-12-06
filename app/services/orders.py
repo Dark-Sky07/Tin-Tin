@@ -234,6 +234,7 @@ async def provision_order(order_id: int, allow_compensation: bool = True) -> Pro
             user_id = order.user_id
             username = order.panel_username
             existing_panel_id = order.panel_id
+            plan_id_for_panel = order.plan_id
             plan_data = None
             if plan:
                 plan_data = {"name": plan.name, "days": plan.days, "traffic_gb": plan.traffic_gb, "protocol": plan.protocol}
@@ -257,7 +258,7 @@ async def provision_order(order_id: int, allow_compensation: bool = True) -> Pro
                 log.info("Recovered existing panel account %s on panel %s for order %s", username, existing_panel_id, order_id)
             else:
                 msg = (check.message or "").lower()
-                not_found = any(t in msg for t in ("404", "یافت نشد", "not found", "پیدا نشد"))
+                not_found = check.error_kind == "not_found" or any(t in msg for t in ("404", "یافت نشد", "not found", "پیدا نشد"))
                 if not not_found:
                     # Ambiguous/network failure: do NOT create on another panel (would risk duplicates).
                     db = SessionLocal()
@@ -276,11 +277,37 @@ async def provision_order(order_id: int, allow_compensation: bool = True) -> Pro
                     )
 
         if snap is None:
+            def _record_panel_attempt(pid: int) -> None:
+                sdb = SessionLocal()
+                try:
+                    sdb.execute(update(Order).where(Order.id == order_id).values(panel_id=pid, updated_at=_utcnow_naive()))
+                    sdb.commit()
+                finally:
+                    sdb.close()
+
             panel, result = await PanelManager.create_user_on_best_panel(
-                order.plan_id, username, plan_data["traffic_gb"], plan_data["days"], plan_data["protocol"]
+                plan_id_for_panel, username, plan_data["traffic_gb"], plan_data["days"], plan_data["protocol"],
+                on_attempt=_record_panel_attempt,
             )
-            if not result.success or not panel or not result.user:
+            if not result.success or not result.user:
                 err_msg = (result.message if result else "ساخت سرویس روی پنل ناموفق بود.") or "خطای نامشخص پنل"
+                if result.error_kind == "ambiguous":
+                    # Account MAY exist on `panel`; keep order in `provisioning` so the reconciler
+                    # runs get_user on that exact panel before deciding to fail/compensate.
+                    db = SessionLocal()
+                    try:
+                        vals: dict[str, Any] = {"last_error": f"وضعیت نامشخص (timeout): {err_msg[:300]}", "updated_at": _utcnow_naive()}
+                        if panel is not None:
+                            vals["panel_id"] = panel.id
+                        db.execute(update(Order).where(Order.id == order_id).values(**vals))
+                        db.commit()
+                    finally:
+                        db.close()
+                    return ProvisionResult(
+                        False,
+                        "ارتباط با پنل هنگام ساخت سرویس قطع شد؛ وضعیت سرویس به‌صورت خودکار بررسی و تحویل داده می‌شود.",
+                        order_id=order_id,
+                    )
                 return await _handle_provision_failure(order_id, err_msg, allow_compensation)
             snap = _snapshot_from_panel_user(panel.id, result.user)
             snap["username"] = username

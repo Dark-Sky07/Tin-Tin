@@ -885,6 +885,29 @@ async def config_callback(update: Update, context: ContextTypes.DEFAULT_TYPE, da
         await q.answer("تمدید خودکار فعال شد ✅" if val else "تمدید خودکار خاموش شد")
         await config_callback(update, context, f"cfg:view:{cid}")
 
+    elif action == "revoke":
+        if get_edition() != Edition.VIP:
+            from app.licensing import require_vip
+            await q.answer(require_vip("ابطال لینک سابسکریپشن"), show_alert=True)
+            return
+        res = await PanelManager.operate_on_panel(panel_id, "revoke_subscription", username=username)
+        if res.success and res.user:
+            db = SessionLocal()
+            try:
+                c = db.get(UserConfig, cid)
+                if c:
+                    if res.user.subscription_url:
+                        c.subscription_url = res.user.subscription_url
+                    if res.user.links:
+                        c.config_links = res.user.links
+                    db.commit()
+            finally:
+                db.close()
+            await q.answer("لینک قبلی ابطال و لینک جدید صادر شد ✅", show_alert=True)
+            await config_callback(update, context, f"cfg:sub:{cid}")
+        else:
+            await q.answer(res.message[:180], show_alert=True)
+
     elif action == "renew":
         plans = active_plans()
         if not plans:

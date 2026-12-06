@@ -51,7 +51,7 @@ class OrderStateMachineTests(unittest.IsolatedAsyncioTestCase):
         oid = self._paid_order()
         calls = []
 
-        async def fake_create(plan_id, username, traffic_gb, days, protocol):
+        async def fake_create(plan_id, username, traffic_gb, days, protocol, on_attempt=None):
             calls.append(username)
             db = SessionLocal()
             try:
@@ -115,7 +115,7 @@ class OrderStateMachineTests(unittest.IsolatedAsyncioTestCase):
         oid = self._paid_order()
         create_mock = AsyncMock()
 
-        async def slow_create(plan_id, username, traffic_gb, days, protocol):
+        async def slow_create(plan_id, username, traffic_gb, days, protocol, on_attempt=None):
             await asyncio.sleep(0.02)
             db = SessionLocal()
             try:
@@ -180,7 +180,7 @@ class OrderStateMachineTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(res.compensated)
         self.assertTrue(retry_order(oid))
 
-        async def ok_create(plan_id, username, traffic_gb, days, protocol):
+        async def ok_create(plan_id, username, traffic_gb, days, protocol, on_attempt=None):
             db = SessionLocal()
             try:
                 p = db.get(Panel, self.panel1_id)

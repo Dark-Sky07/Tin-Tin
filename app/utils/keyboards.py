@@ -115,6 +115,7 @@ def config_manage_kb(cfg_id: int, auto_renew: bool = False, can_renew: bool = Tr
             f"🤖 تمدید خودکار از کیف پول: {'روشن ✅' if auto_renew else 'خاموش ❌'}",
             callback_data=f"cfg:autorenew:{cfg_id}",
         )])
+    rows.append([InlineKeyboardButton("🔐 صدور لینک جدید (ابطال لینک قبلی)", callback_data=f"cfg:revoke:{cfg_id}")])
     rows.append([InlineKeyboardButton("🔙 سرویس‌های من", callback_data="cfg:list")])
     return InlineKeyboardMarkup(rows)
 
