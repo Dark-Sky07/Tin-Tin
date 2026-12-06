@@ -357,7 +357,11 @@ def _seed_defaults():
             ),
             "referral_percent": "10",
             "referral_enabled": "1",
-            "min_charge_amount": "10000",
+            "referral_first_only": "1",
+            "wallet_min_charge": "10000",
+            "wallet_max_charge": "10000000",
+            "compensation_mode": "wallet",
+            "auto_backup_enabled": "1",
             "card_to_card_enabled": "1",
             "card_mode": "simple",  # simple | rotating
             "crypto_enabled": "1",

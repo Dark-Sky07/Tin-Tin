@@ -48,6 +48,9 @@ SETTINGS_ITEMS = [
     ("wallet_max_charge", "حداکثر شارژ کیف پول (تومان)", False),
     ("referral_percent", "درصد پاداش زیرمجموعه‌گیری", False),
     ("referral_min_amount", "حداقل خرید برای پاداش معرف (تومان)", False),
+    ("terms_of_service", "متن قوانین استفاده", False),
+    ("privacy_policy", "متن حریم خصوصی", False),
+    ("refund_policy", "متن سیاست بازپرداخت", False),
     ("nowpayments_ipn_secret", "کلید IPN سرویس NowPayments", True),
 ]
 
@@ -1014,9 +1017,15 @@ async def _show_settings(q):
     kb.append([InlineKeyboardButton("🔄 تغییر سیاست خطای ساخت سرویس", callback_data="adm:settoggle:compensation_mode")])
     for key, label, sensitive in SETTINGS_ITEMS:
         val = get_setting(key, "")
-        shown = ("●●●●●●" if val else "—") if sensitive else (val[:40] if val else "—")
+        if sensitive:
+            shown = "●●●●●●" if val else "—"
+        elif key in ("terms_of_service", "privacy_policy", "refund_policy"):
+            shown = f"{len(val)} کاراکتر" if val else "تنظیم نشده"
+        else:
+            shown = val[:40] if val else "—"
         lines.append(f"• <b>{esc(label)}</b>: <code>{esc(shown)}</code>")
         kb.append([InlineKeyboardButton(f"✏️ {label}", callback_data=f"adm:setedit:{key}")])
+    kb.append([InlineKeyboardButton("📣 ارسال همگانی", callback_data="adm:broadcast")])
     kb.append([InlineKeyboardButton("💾 دریافت بکاپ رمزنگاری‌شده دیتابیس", callback_data="adm:backup")])
     kb.append([InlineKeyboardButton("🔙 بازگشت", callback_data="adm:main")])
     await _edit(q, "\n".join(lines), reply_markup=InlineKeyboardMarkup(kb))
@@ -1250,8 +1259,21 @@ async def admin_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool
     skey = context.user_data.pop("setting_edit", None)
     if skey:
         sensitive = next((s for k, _, s in SETTINGS_ITEMS if k == skey), False)
+        is_policy = skey in ("terms_of_service", "privacy_policy", "refund_policy")
         if sensitive:
             await _safe_delete_message(msg)
+        if is_policy and text == "-":
+            set_setting(skey, "")
+            await context.bot.send_message(admin_id, f"🗑 متن <code>{esc(skey)}</code> پاک شد.", parse_mode="HTML", reply_markup=back_kb("adm:settings"))
+            return True
+        if is_policy:
+            set_setting(skey, text[:3500])
+            await context.bot.send_message(
+                admin_id,
+                f"✅ متن <code>{esc(skey)}</code> ذخیره شد ({len(text)} کاراکتر).\nمشتریان آن را از «پشتیبانی ← قوانین» می‌بینند.",
+                parse_mode="HTML", reply_markup=back_kb("adm:settings"),
+            )
+            return True
         if skey in ("usdt_rate", "wallet_min_charge", "wallet_max_charge", "referral_percent", "referral_min_amount"):
             val = to_int(text, -1)
             if val < 0 or (skey == "usdt_rate" and val <= 0) or (skey == "referral_percent" and val > 100):

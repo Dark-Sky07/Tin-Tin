@@ -21,3 +21,5 @@ vendor-keys/
 .pytest_cache/
 .coverage
 htmlcov/
+data/
+*.tntbak

@@ -52,6 +52,8 @@ class Settings:
     # Telegram
     BOT_TOKEN: str = _env_str("BOT_TOKEN", "")
     ADMIN_ID: int = _env_int("ADMIN_ID", 0)
+    # Comma-separated extra admin IDs (ADMIN_ID is always included)
+    ADMIN_IDS_RAW: str = _env_str("ADMIN_IDS", "")
     BOT_NAME: str = _env_str("BOT_NAME", "TinTin VPN")
     BOT_USERNAME: str = _env_str("BOT_USERNAME", "tintin_bot")
     SUPPORT_USERNAME: str = _env_str("SUPPORT_USERNAME", "support")
@@ -118,6 +120,25 @@ class Settings:
     @property
     def is_configured(self) -> bool:
         return bool(self.BOT_TOKEN and self.ADMIN_ID)
+
+    @property
+    def admin_ids(self) -> set[int]:
+        """All admin Telegram IDs (ADMIN_ID + comma/space separated ADMIN_IDS)."""
+        ids: set[int] = set()
+        if self.ADMIN_ID:
+            ids.add(int(self.ADMIN_ID))
+        raw = (self.ADMIN_IDS_RAW or "").replace(";", ",").replace("\n", ",")
+        for chunk in raw.replace(" ", ",").replace("\t", ",").split(","):
+            part = chunk.strip()
+            if not part:
+                continue
+            try:
+                value = int(part)
+            except ValueError:
+                continue
+            if value:
+                ids.add(value)
+        return ids
 
     def license_public_key_material(self) -> str:
         if self.LICENSE_PUBLIC_KEY:

@@ -127,6 +127,7 @@ def support_kb(tickets: list | None = None, vip: bool = True) -> InlineKeyboardM
         for t in (tickets or [])[:8]:
             em = {"open": "🟡", "answered": "🟢", "closed": "⚫️"}.get(t.status, "⚪️")
             rows.append([InlineKeyboardButton(f"{em} #{t.id} {(t.subject or '')[:32]}", callback_data=f"sup:view:{t.id}")])
+    rows.append([InlineKeyboardButton("📜 قوانین، حریم خصوصی و بازپرداخت", callback_data="page:policy")])
     rows.append([InlineKeyboardButton("🔙 بازگشت", callback_data="menu:main")])
     return InlineKeyboardMarkup(rows)
 

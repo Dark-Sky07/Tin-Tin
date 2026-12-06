@@ -83,6 +83,15 @@ async def _safe_edit(q, text: str, reply_markup=None, parse_mode: str | None = "
         raise
 
 
+def _rate_limited(user_id: int) -> bool:
+    """True when this user is sending updates too fast (silently drop instead of queueing)."""
+    try:
+        from app.utils.ratelimit import check_rate_limit
+        return not check_rate_limit(user_id)
+    except Exception:
+        return False
+
+
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     tg = update.effective_user
     clear_user_state(context)
@@ -121,8 +130,16 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     data = q.data or ""
     uid = q.from_user.id
+    # Never rate-limit destructive/idempotent state queries that the user may need
+    # (checking a payment twice is safe and idempotent in confirm_payment).
     if data != "menu:main" and is_banned_user(uid):
         await q.answer("⛔️ دسترسی حساب شما محدود شده است.", show_alert=True)
+        return
+    if _rate_limited(uid) and not data.startswith(("pay:check:", "pay:baldopay:", "adm:")) and not is_admin(uid):
+        try:
+            await q.answer("⏳ کمی آرام‌تر! لطفاً چند لحظه بعد دوباره تلاش کنید.", show_alert=False)
+        except Exception:
+            pass
         return
     await q.answer()
     clear_user_state(context)
@@ -350,6 +367,21 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         tid = int(data.split(":")[-1])
         set_ticket_status(tid, "closed", uid)
         await _safe_edit(q, "تیکت بسته شد.", reply_markup=back_kb("sup:main"))
+    elif data.startswith("page:"):
+        page = data.split(":")[-1]
+        titles = {"policy": "📜 قوانین، حریم خصوصی و بازپرداخت", "terms": "📜 قوانین استفاده", "privacy": "🔐 حریم خصوصی", "refund": "💸 سیاست بازپرداخت"}
+        keys = {"policy": ("terms_of_service", "privacy_policy", "refund_policy"), "terms": ("terms_of_service",), "privacy": ("privacy_policy",), "refund": ("refund_policy",)}
+        labels = {"terms_of_service": "قوانین استفاده", "privacy_policy": "حریم خصوصی", "refund_policy": "بازپرداخت"}
+        blocks = []
+        for key in keys.get(page, ()):
+            val = get_setting(key, "").strip()
+            if val:
+                blocks.append(f"<b>{labels[key]}</b>\n{esc(val[:1500])}")
+        support = get_setting("support_username", "").strip().lstrip("@")
+        body = "\n\n".join(blocks) if blocks else "هنوز متن سیاست‌ها توسط مدیر تنظیم نشده است."
+        if support:
+            body += f"\n\n📮 پشتیبانی: @{esc(support)}"
+        await _safe_edit(q, f"{titles.get(page, '📜 سیاست‌ها')}\n\n{body}"[:4000], reply_markup=back_kb("sup:main"))
     else:
         await _safe_edit(q, "دستور نامعتبر بود.", reply_markup=back_kb())
 
