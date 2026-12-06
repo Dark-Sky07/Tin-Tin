@@ -238,6 +238,7 @@ class XuiLegacyTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_legacy_partial_add_failure_compensates_added_inbound(self):
         calls = []
+        added_on_1 = []
 
         def handler(request: httpx.Request) -> httpx.Response:
             rel = request.url.path
@@ -245,18 +246,20 @@ class XuiLegacyTests(unittest.IsolatedAsyncioTestCase):
                 return httpx.Response(404)
             if rel == "/panel/api/inbounds/list":
                 ibs = _modern_inbounds()[:2]
-                calls_s = json.dumps({"clients": [{"id": "existing-uuid", "email": "other"}]}) if "compensated" in calls else json.dumps({"clients": []})
                 for ib in ibs:
-                    ib["settings"] = calls_s if ib["id"] == 1 and "add:1" in calls else json.dumps({"clients": []})
+                    clients = added_on_1 if (ib["id"] == 1 and "compensated" not in calls) else []
+                    ib["settings"] = json.dumps({"clients": clients})
                 return httpx.Response(200, json={"success": True, "obj": ibs})
             if rel == "/panel/api/inbounds/addClient":
                 body = json.loads(request.content)
                 calls.append(f"add:{body['id']}")
                 if body["id"] == 2:
                     return httpx.Response(200, json={"success": False, "msg": "Duplicate email"})
+                added_on_1.extend(json.loads(body["settings"])["clients"])
                 return httpx.Response(200, json={"success": True})
             if "/delClient/" in rel:
                 calls.append("compensated")
+                added_on_1.clear()
                 return httpx.Response(200, json={"success": True})
             return httpx.Response(404)
 
