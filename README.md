@@ -1,38 +1,177 @@
-# TinTin VPN Sales Bot — v1.2.0
+<!--
+  ┌──────────────────────────────────────────────────────────────────┐
+  │  جایگاه لوگو — وقتی فایل لوگو را فرستادید:                        │
+  │  1) فایل را در docs/branding/logo.png (یا .svg) ذخیره کنید       │
+  │  2) خط <img> زیر را از حالت کامنت خارج کنید و کامنت را پاک کنید  │
+  └──────────────────────────────────────────────────────────────────┘
+-->
+<!-- <p align="center"><img src="docs/branding/logo.png" alt="TinTin VPN Bot" width="150"></p> -->
 
-ربات فروش خودکار سرویس VPN روی Telegram، با پنل‌های Marzban-family و 3x-ui و درگاه‌های پرداخت ایرانی و رمزارزی.
+<h1 align="center">TinTin VPN Bot</h1>
 
-> ⚠️ این نرم‌افزار «یک اسکلت عملیاتی سخت‌شده» است، نه تضمین سازگاری با تمام فورک‌ها/نسخه‌های پنل و درگاه. آداپتورها بر اساس **کد منبع رسمی** سه خانوادهٔ پنل نوشته شده‌اند (پیوندها پایین‌تر)، اما پیش از فروش واقعی باید روی نسخه و سرور خودتان با sandbox هر درگاه آزمون انتها‌به‌انتها بگیرید.
->
-> 💡 **قیمت‌ها در کل سیستم به تومان (عدد صحیح) ذخیره می‌شوند.** درگاه‌های ریالی که مبلغ ریالی می‌خواهند (Pay.ir/IDPay/Zibal) خودکار تبدیل می‌شوند؛ درگاه‌های تومانی (زرین‌پال با `IRT`، NextPay، PayPing) مستقیم؛ رمزارز از نرخ `usdt_rate` استفاده می‌کند.
+<p align="center"><sub>v1.2.1</sub></p>
+
+<p align="center">
+  <b>فروشگاه VPN تلگرامیِ خودمیزبان — پرداخت، ساخت سرویس و تحویل، همه خودکار.</b><br>
+  <sub>Self-hosted Telegram VPN store with verified payments, idempotent provisioning and one-tap delivery.</sub>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Dark-Sky07/Tin-Tin/releases/latest"><img alt="release" src="https://img.shields.io/github/v/release/Dark-Sky07/Tin-Tin?style=for-the-badge&color=2ea44f&label=release"></a>
+  <a href="https://github.com/Dark-Sky07/Tin-Tin/actions/workflows/ci.yml"><img alt="ci" src="https://img.shields.io/github/actions/workflow/status/Dark-Sky07/Tin-Tin/ci.yml?branch=main&style=for-the-badge&label=tests&color=brightgreen"></a>
+  <a href="https://github.com/Dark-Sky07/Tin-Tin/actions/workflows/security.yml"><img alt="security" src="https://img.shields.io/github/actions/workflow/status/Dark-Sky07/Tin-Tin/security.yml?branch=main&style=for-the-badge&label=security&color=blue"></a>
+  <img alt="python" src="https://img.shields.io/badge/python-3.11%20%7C%203.12-3776AB?style=for-the-badge&logo=python&logoColor=white">
+  <img alt="tests" src="https://img.shields.io/badge/tests-115%20passing-brightgreen?style=for-the-badge">
+  <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-proprietary-red?style=for-the-badge"></a>
+</p>
+
+<p align="center">
+  <a href="#quickstart">🚀 شروع سریع</a> ·
+  <a href="#features">✨ امکانات</a> ·
+  <a href="#panels">🖥 پنل‌ها</a> ·
+  <a href="#gateways">💳 درگاه‌ها</a> ·
+  <a href="#admin">🛠 کنسول مدیریت</a> ·
+  <a href="#security">🔐 امنیت</a> ·
+  <a href="#ops">🧰 استقرار و پایش</a> ·
+  <a href="#faq">❓ پرسش‌ها</a>
+</p>
 
 ---
 
-## ۱) راه‌اندازی سریع
+<a id="why"></a>
+
+## 💡 چرا TinTin؟
+
+بیشتر ربات‌های فروش VPN روی «حالت خوش‌بینانه» ساخته می‌شوند: کاربر کلیک می‌کند، پنل جواب می‌دهد، سرویس ساخته می‌شود. TinTin برای **حالت‌های بد** ساخته شده است:
+
+| سناریوی واقعی | رفتار TinTin |
+|---|---|
+| کاربر دو بار روی «پرداخت کردم» می‌زند یا درگاه وب‌هوک را تکرار می‌کند | تسویهٔ **اتمی** با گذار `pending → settling → paid` و ایندکس یکتای `(gateway, provider_ref)` — کیف پول یک‌بار شارژ می‌شود |
+| پنل در لحظهٔ ساخت سرویس timeout می‌دهد | وضعیت «نامشخص» تلقی می‌شود، failover **متوقف** و در تلاش بعدی با `get_user` بازیابی می‌شود — سرویس تکراری ساخته نمی‌شود |
+| ربات وسط ساخت سرویس کرش می‌کند | نه ساخت کاربر ذخیره شده بود نه سفارش → `provisioned_unsynced` + `panel_snapshot` و **زمان‌بند** آن را کامل می‌کند |
+| کاربر رسید جعلی/تکراری می‌فرستد | تشخیص رسید تکراری با `file_unique_id` + هش مرجع؛ تأیید/رد فقط توسط مدیر و **با ثبت ممیزی** |
+| لینک سابسکریپشن لو می‌رود | ابطال و صدور لینک جدید (VIP) بدون تغییر پلن |
+| سرور عوض می‌شود | بکاپ رمزنگاری‌شدهٔ روزانه با `integrity_check` و بازیابی اتمی |
+| نمی‌دانید چرا فروش کار نمی‌کند | `/diagnose` و `python -m app.tools.doctor` دقیقاً می‌گویند چه چیزی ناقص است |
+
+---
+
+<a id="features"></a>
+
+## ✨ امکانات
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+**🛒 برای مشتری**
+- خرید پلن با کیف پول، درگاه آنلاین یا رسید دستی
+- کد تخفیف، لینک معرف، کیف پول با تاریخچه
+- تحویل خودکار: لینک سابسکریپشن + **QR Code**
+- مصرف/انقضا، لینک‌های اتصال، تمدید و **تمدید خودکار**
+- تیکتینگ پشتیبانی، قوانین/حریم خصوصی/بازپرداخت
+
+</td>
+<td width="50%" valign="top">
+
+**🛠 برای مدیر**
+- کنسول کامل با آمار درآمد ۲۴ساعت/۷/۳۰ روز
+- صف بررسی رسید با نمایش فایل و تأیید/رد مستند
+- سفارش‌های خطا: تلاش مجدد یا عودت به کیف پول
+- ویزارد افزودن پنل، نگاشت اینباند به پلن، تست اتصال
+- کد تخفیف، کاربران، ارسال همگانی، تنظیمات، بکاپ، لایسنس
+- **🩺 سلامت و عیب‌یابی سیستم**
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+**🧩 برای اپراتور**
+- Docker Compose و systemd آماده
+- Alembic: مهاجرت خودکار در استارت
+- بکاپ رمزنگاری‌شدهٔ روزانه (نگهداری ۷ نسخه)
+- Callback server داخلی + `/healthz`
+- `doctor --json` برای مانیتورینگ و CI
+
+</td>
+<td valign="top">
+
+**🔐 امنیت**
+- لایسنس **fail-closed** با امضای Ed25519
+- رمزنگاری Fernet برای اعتبارنامه‌ها در حالت سکون
+- پاک‌سازی خودکار secretها از لاگ‌ها
+- محدودسازی نرخ: ۶ درخواست / ۲ ثانیه برای هر کاربر
+- گردش‌کار امنیتی: اسکن secret + `pip-audit` + CodeQL
+
+</td>
+</tr>
+</table>
+
+---
+
+<a id="how"></a>
+
+## ⚙️ چرخهٔ یک خرید (چطور کار می‌کند)
+
+```mermaid
+flowchart LR
+    U([👤 کاربر]) -->|پلن و درگاه| B[🤖 ربات]
+    B --> G[💳 درگاه پرداخت]
+    G -->|callback / IPN| W[🌐 Callback server]
+    W -->|استعلام مستقیم از API| G
+    W --> O{🧠 موتور سفارش}
+    O -->|create user| P[🖥 پنل]
+    P -->|config + sub link| O
+    O -->|یک‌بار، اتمی| D([📦 تحویل: ساب + QR])
+    S([⏱ زمان‌بند]) -.->|بازیابی سفارش‌های گیرکرده| O
+    A([🛠 مدیر]) -.->|رسید دستی / تلاش مجدد| O
+```
+
+- **بازگشت مرورگر هرگز مدرک پرداخت نیست.** تأیید فقط با استعلام مستقیم از API درگاه یا تأیید دستی مدیر انجام می‌شود.
+- هر پرداخت یک `Order` با کلید idempotency `pay:<payment_id>` می‌سازد.
+- تحویل یک `claim` اتمی است: حتی اگر چند مسیر هم‌زمان تلاش کنند، **فقط یک پیام** ارسال می‌شود.
+
+<details>
+<summary><b>ماشین حالت سفارش (برای توسعه‌دهنده‌ها)</b></summary>
+
+```
+pending_payment → provisioning → active
+                      │
+                      ├─ timeout پنل (وضعیت نامشخص) → همان پنل، تلاش بعدی
+                      ├─ DB sync ناتمام               → provisioned_unsynced ─(زمان‌بند)→ active
+                      ├─ شکست قطعی + compensation=wallet → refunded (عودت یک‌بار)
+                      └─ شکست قطعی + compensation=manual → failed → (مدیر) retry | refund
+```
+
+</details>
+
+---
+
+<a id="quickstart"></a>
+
+## 🚀 شروع سریع
+
+### با Docker (توصیه‌شده)
+
+```bash
+git clone https://github.com/Dark-Sky07/Tin-Tin.git && cd Tin-Tin
+cp .env.example .env && $EDITOR .env      # BOT_TOKEN و ADMIN_ID الزامی‌اند
+docker compose up -d --build
+docker compose logs -f bot
+```
+
+### به‌صورت مستقیم
 
 ```bash
 git clone https://github.com/Dark-Sky07/Tin-Tin.git && cd Tin-Tin
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env      # BOT_TOKEN و ADMIN_ID الزامی هستند
+cp .env.example .env && $EDITOR .env
 python -m app.main
 ```
 
-- همهٔ دستورها را از **ریشهٔ مخزن** اجرا کنید (`python -m app.main`).
-- پیش‌فرض: SQLite در `./tintin.db` و مهاجرت‌های Alembic به‌صورت خودکار در استارت اجرا می‌شوند (`AUTO_MIGRATE=1`).
-- برای استقرار روی سرور: Docker (`docker compose up -d --build`) یا systemd (`deploy/tintin-bot.service`).
-
-### Docker
-
-```bash
-cp .env.example .env && $EDITOR .env
-docker compose up -d --build
-docker compose logs -f bot
-```
-
-دیتابیس/بکاپ/کلید در `./data`, `./backups`, `./.secrets` مانت می‌شوند. پورت `8080` فقط برای callback درگاه‌های آنلاین لازم است (اگر nginx/caddy همان مسیر را به کانتینر پروکسی می‌کند، می‌توانید `ports` را حذف کنید).
-
-### systemd
+### روی سرور با systemd
 
 ```bash
 sudo useradd -r -m -d /opt/tintin tintin
@@ -44,149 +183,276 @@ sudo systemctl daemon-reload && sudo systemctl enable --now tintin-bot
 journalctl -u tintin-bot -f
 ```
 
+> **بعد از هر استقرار:** `python -m app.tools.doctor` را اجرا کنید. اگر خطای بازدارنده‌ای باشد (پنل بدون اعتبارنامه، نبود درگاه آماده، دیتابیس خراب)، با کد خروج `1` برمی‌گردد.
+
+**پیش‌فرض‌ها:** SQLite در `./tintin.db`، مهاجرت خودکار (`AUTO_MIGRATE=1`)، پورت `8080` فقط برای callback درگاه‌های آنلاین.
+
+<details>
+<summary><b>متغیرهای اصلی محیطی</b></summary>
+
+| گروه | کلیدها |
+|---|---|
+| ربات | `BOT_TOKEN`, `ADMIN_ID` / `ADMIN_IDS`, `BOT_NAME`, `SUPPORT_USERNAME`, `CHANNEL_USERNAME`, `CHANNEL_ID` |
+| پایگاه داده | `DATABASE_URL`, `AUTO_MIGRATE` |
+| امنیت | `SECRET_ENCRYPTION_KEY`, `SECRETS_DIR`, `BACKUP_PASSWORD` / `BACKUP_KEY` |
+| لایسنس | `LICENSE_KEY`, `LICENSE_PUBLIC_KEY`, `LICENSE_SERVER_URL`, `LICENSE_CACHE_TTL`, `LICENSE_OFFLINE_GRACE` |
+| Callback | `PUBLIC_BASE_URL`, `CALLBACK_ENABLED`, `CALLBACK_HOST`, `CALLBACK_PORT` |
+| درگاه‌ها | `ZARINPAL_MERCHANT_ID`, `PAYIR_API_KEY`, `NEXTPAY_API_KEY`, `IDPAY_API_KEY`, `ZIBAL_API_KEY`, `PAYPING_API_KEY`, `NOWPAYMENTS_API_KEY`, `PLISIO_API_KEY`, `USDT_TRC20`, `USDT_RATE` |
+| زمان‌بندی | `RECONCILE_MINUTES`, `EXPIRY_CHECK_MINUTES`, `PAYMENT_TIMEOUT`, `PANEL_TIMEOUT` |
+
+فهرست کامل و توضیح هر کدام در [`.env.example`](.env.example).
+
+</details>
+
 ---
 
-## ۲) امنیت و لایسنس (fail-closed)
+<a id="panels"></a>
+
+## 🖥 پنل‌های پشتیبانی‌شده
+
+آداپتورها بر اساس **کد منبع رسمی** هر پروژه نوشته شده‌اند، نه حدس.
+
+| خانواده | نام‌ها | نکات کلیدی |
+|---|---|---|
+| **Marzban** | `marzban`, `phoenix`, `alireza` | OAuth2 (`/api/admin/token`) با تازه‌سازی خودکار در 401؛ `proxies/inbounds` فقط برای پروتکل‌های واقعاً موجود؛ ریست: `reset_data_usage` |
+| **PasarGuard** | `pasarguard` | Bearer + fallback به `X-Api-Key`؛ ساخت با `group_ids` از `/api/groups`؛ `expire` به ISO-8601؛ ریست: `/reset` |
+| **3x-ui (مدرن)** | `xui`, `3x-ui` | `POST /panel/api/clients/add` با بدنهٔ `{"client": {...}, "inboundIds": [...]}` و `get/update/del/resetTraffic/links` |
+| **3x-ui (قدیمی)** | `alireza_xui` | fallback خودکار روی 404 → `inbounds/addClient` … با جبران نیمه‌کاره |
+| **احراز هویت 3x-ui** | — | Bearer یا لاگین کوکی + `X-CSRF-Token` از `GET /csrf-token` |
+
+<details>
+<summary><b>جزئیاتی که معمولاً همه را زمین می‌زند (و اینجا حل شده)</b></summary>
+
+- **مسیر پایهٔ پنل حفظ می‌شود** — آدرس‌هایی مثل `https://host:2053/secret` یا `.../dashboard` مسیرشان را گم نمی‌کنند.
+- **`flow` فقط وقتی لازم است** — `xtls-rprx-vision` تنها برای VLESS با `security: xtls`؛ روی Reality باعث خطای پنل می‌شد.
+- **جلوگیری از سرویس تکراری در timeout** — failover روی وضعیت «نامشخص» متوقف می‌شود.
+- **`subURI` خودش شامل `subPath` است** — لینک ساب دقیقاً یک‌بار ساخته می‌شود؛ دامنه/CDN شما با `{token}` / `{sub_id}` قابل بازنویسی است.
+
+</details>
+
+> مرجع: [Marzban](https://github.com/Gozargah/Marzban) · [PasarGuard](https://github.com/PasarGuard/panel) · [3x-ui API](https://github.com/MHSanaei/3x-ui/tree/main/docs/content/docs/en/reference/api)
+
+---
+
+<a id="gateways"></a>
+
+## 💳 درگاه‌های پرداخت
+
+**قانون واحد:** همهٔ قیمت‌ها در کل سیستم **تومان (عدد صحیح)** هستند. تبدیل ریالی فقط در لایهٔ درگاه انجام می‌شود.
+
+| درگاه | واحد ارسالی | تأیید |
+|---|---|---|
+| زرین‌پال / ZarinPal (v4) | تومان با `currency="IRT"` | `verify` + بررسی مبلغ |
+| پی‌یر / Pay.ir | ریال (تبدیل خودکار) | `verify` + بررسی مبلغ |
+| نکست‌پی / NextPay | تومان | کد موفقیت `-1` / تأیید `0` |
+| آیدی‌پی / IDPay (v1.1) | ریال | `verify` + تطبیق مبلغ |
+| زیبال / Zibal (v1) | ریال | `verify` + تطبیق دقیق مبلغ |
+| پی‌پینگ / PayPing (v2) | تومان | `verify` + بررسی مبلغ |
+| NowPayments (USDT) | رمزارز با نرخ `USDT_RATE` | IPN + اعتبارسنجی امضا |
+| Plisio (USDT) | رمزارز | callback با HMAC |
+| USDT دستی TRC20 | — | اعتبارسنجی کامل **Base58Check** آدرس + رسید TXID |
+| کارت‌به‌کارت | ساده / کارت‌به‌کارت چرخشی | رسید با تأیید مدیر |
+
+<details>
+<summary><b>چرا بعضی درگاه‌ها «آماده نیستند»؟</b></summary>
+
+هر درگاه خودش علت را می‌گوید: کلید نداشتن، `PUBLIC_BASE_URL` خالی (callback)، نبود کارت فعال، یا آدرس TRC20 نامعتبر. هم در «پنل مدیریت ← درگاه‌ها» و هم در خروجی `doctor` قابل مشاهده است.
+
+</details>
+
+---
+
+<a id="admin"></a>
+
+## 🛠 کنسول مدیریت
+
+با `/adm` یا `/adminhelp` باز می‌شود:
+
+| بخش | کارهایی که می‌کند |
+|---|---|
+| 📊 آمار | درآمد ۲۴ساعت/۷/۳۰ روز، تفکیک درگاه، تعداد کاربر/سرویس |
+| 🧾 پرداخت‌ها | صف رسید با پیش‌نمایش فایل، تأیید/رد **با دلیل**، ثبت `reviewed_by/reviewed_at` |
+| 📦 سفارش‌ها | سفارش‌های خطا، تلاش مجدد ساخت، عودت به کیف پول، نمایش `panel_snapshot` |
+| 🖥 پنل‌ها | ویزارد افزودن، تست اتصال، فعال/غیرفعال، اولویت/سقف، نگاشت اینباند ↔ پلن |
+| 📦 پلن‌ها | افزودن/ویرایش فیلدبه‌فیلد/تخفیف/غیرفعال‌سازی |
+| 💳 درگاه‌ها | روشن/خاموش، تشخیص نقص پیکربندی، کارت‌به‌کارت چرخشی |
+| 🎟👥📣 | کد تخفیف (VIP)، کاربران (جستجو/مسدودسازی/تعدیل موجودی)، ارسال همگانی با پیش‌نمایش |
+| ⚙️💾🩺 | تنظیمات (شامل متن قوانین)، بکاپ، **سلامت و عیب‌یابی** |
+
+---
+
+<a id="security"></a>
+
+## 🔐 مدل امنیتی
 
 | موضوع | رفتار |
 |---|---|
-| لایسنس VIP | فقط با **امضای Ed25519** معتبر (`TNT1.<payload>.<sig>`) یا اعتبارسنجی سمت سرور فعال می‌شود. بدون `LICENSE_PUBLIC_KEY` / `LICENSE_SERVER_URL` هر کلیدی **رد** می‌شود. |
-| رمزنگاری در حالت سکون | رمز/توکن پنل‌ها، کلیدهای درگاه و رمزهای IPN با Fernet رمز می‌شوند. کلید از `SECRET_ENCRYPTION_KEY` یا فایل `0600` در `SECRETS_DIR` خوانده می‌شود. |
-| پیام‌های حاوی رمز | ارسال در گروه → پیام فوراً حذف و به کاربر هشدار داده می‌شود؛ ثبت پنل/کلید فقط در **پیوی** مجاز است. |
-| لاگ‌ها | پاک‌سازی خودکار secretها (`install_log_redaction`) و غیرفعال‌کردن لاگ `httpx` با query string. |
-| پرداخت | تأیید فقط با **استعلام مستقیم از API درگاه** یا تأیید دستی مدیر؛ بازگشت مرورگر هیچ‌وقت مدرک نیست. |
-| تکرارپذیری تسویه | قفل اتمی `pending → settling → paid` + ایندکس یکتای `(gateway, provider_ref)` + `Order` با کلید idempotency. |
-| نرخ درخواست | محدودسازی سراسری برای هر کاربر (`RATE_LIMIT_SECONDS` + پنجرهٔ ۶ درخواست/۲ثانیه) با معافیت بررسی پرداخت و مدیران. |
+| **لایسنس** | فقط با امضای **Ed25519** (`TNT1.<payload>.<sig>`) یا اعتبارسنجی سمت سرور فعال می‌شود؛ بدون کلید عمومی/سرور، همهٔ کلیدها رد می‌شوند (fail-closed) |
+| **اطلاعات حساس در حالت سکون** | رمز/توکن پنل، کلید درگاه، رمز IPN → Fernet با کلید `SECRET_ENCRYPTION_KEY` یا فایل `0600` |
+| **پیام حاوی رمز** | در گروه فوراً حذف می‌شود و فقط در پیوی ثبت می‌شود |
+| **لاگ‌ها** | `install_log_redaction()` + غیرفعال‌سازی لاگ query string در `httpx` |
+| **تسویهٔ پرداخت** | استعلام مستقیم از API + قفل اتمی + ایندکس یکتا + بررسی مبلغ |
+| **نرخ درخواست** | ۶ درخواست/۲ثانیه برای هر کاربر؛ معافیت بررسی پرداخت و مدیران |
+| **زنجیرهٔ تأمین** | `pip-audit` روی هر push و هفتگی، CodeQL برای Python، اسکن «فایل حساس کامیت‌شده» |
 
-### ساخت و فعال‌سازی لایسنس (فروشنده)
+### ساخت لایسنس (فروشنده)
 
 ```bash
 python -m app.tools.license_cli gen-keys --out ./license_keys
 python -m app.tools.license_cli issue \
   --private-key ./license_keys/ed25519_private.pem \
-  --license-id LIC-CUSTOMER-001 --days 365 --features "*" \
-  [--hwid <شناسه‌نصب مشتری>]
+  --license-id LIC-CUSTOMER-001 --days 365 --features "*" [--hwid <شناسهٔ نصب>]
 ```
 
-کلید عمومی (`ed25519_public.pem`) را در `.env` مشتری روی `LICENSE_PUBLIC_KEY` بگذارید (هرگز کلید خصوصی). سپس مدیر در ربات: **پنل مدیریت ← لایسنس ← فعال‌سازی** و ارسال `TNT1...` در پیوی (پیام پس از پردازش حذف می‌شود). شناسهٔ نصب (HWID) در همان صفحه نمایش داده می‌شود.
+کلید **عمومی** را در `.env` مشتری روی `LICENSE_PUBLIC_KEY` بگذارید (هرگز کلید خصوصی). سپس در ربات: **پنل مدیریت ← لایسنس ← فعال‌سازی**.
+
+گزارش آسیب‌پذیری طبق [`SECURITY.md`](SECURITY.md).
 
 ---
 
-## ۳) پنل‌ها
+<a id="ops"></a>
 
-| خانواده | انواع | نکته‌های کلیدی پیاده‌سازی |
-|---|---|---|
-| Marzban | `marzban`, `phoenix`, `alireza` | OAuth2 (`/api/admin/token`) با فرم، تازه‌سازی خودکار توکن در 401. اینباندها از `/api/inbounds` خوانده و `proxies`/`inbounds` فقط برای پروتکل‌های **واقعاً موجود** ساخته می‌شوند. ریست مصرف: `reset_data_usage`. |
-| Pasarguard | `pasarguard` | احراز هویت Bearer + بازگشت خودکار به `X-Api-Key`؛ ساخت کاربر با `group_ids` (از `/api/groups`) نه `proxies`؛ `expire` می‌تواند ISO-8601 باشد (پارس می‌شود)؛ ریست مصرف: `/reset`. |
-| 3x-ui (مدرن) | `xui` / `3x-ui` | API کلاینت‌های سطح اول: `POST /panel/api/clients/add` با بدنهٔ **`{"client": {...}, "inboundIds": [...]}`**، `get/update/del/resetTraffic/links`، و `setting/all` برای ساخت لینک ساب. |
-| 3x-ui (قدیمی/Alireza) | `alireza_xui`, `xui` روی نسخه‌های قدیمی | تشخیص خودکار (fallback روی 404) و استفاده از `inbounds/addClient`، `updateClient`، `{iid}/delClient`، `getClientTraffics`. |
-| احراز هویت 3x-ui | — | توکن Bearer **یا** لاگین کوکی + `X-CSRF-Token` از `GET /csrf-token` (تغییرات 3x-ui v2.7+/v3). |
+## 🧰 استقرار، بکاپ و پایش
 
-نکات اساسی که در v1.1.0 اصلاح شد:
-
-- **مسیر پایه حفظ می‌شود**: آدرس پنل می‌تواند شامل مسیر باشد (مثلاً `https://host:2053/secret` یا `.../dashboard`) و درخواست‌ها آن را گم نمی‌کنند.
-- **`flow` فقط در صورت نیاز**: `xtls-rprx-vision` تنها وقتی تنظیم می‌شود که اینباند VLESS با `security: xtls` باشد (روی Reality باعث خطای `flow` می‌شد).
-- **جلوگیری از ساخت تکراری در زمان timeout**: اگر `POST` ساخت کاربر با timeout (وضعیت نامشخص) شکست بخورد، failover به پنل بعدی **متوقف** می‌شود؛ همان پنل در تلاش بعدی با `get_user` بررسی می‌شود.
-- **جبران نیمه‌کارهٔ 3x-ui قدیمی**: اگر افزودن به اینباند دوم شکست بخورد، کلاینتِ ساخته‌شده در اینباند اول حذف می‌شود.
-- **آدرس سابسکریپشن**: از `subURI` پنل (که خودش شامل `subPath` است) + `subId` ساخته می‌شود و می‌توانید دامنه/CDN خودتان را در «آدرس سابسکریپشن» پنل یا با `{token}`/`{sub_id}` بازنویسی کنید.
-
-منابع مرجع: [Marzban](https://github.com/Gozargah/Marzban) · [PasarGuard](https://github.com/PasarGuard/panel) · [3x-ui API](https://github.com/MHSanaei/3x-ui/tree/main/docs/content/docs/en/reference/api)
-
----
-
-## ۴) منطق سفارش و تحویل (v1.1.0)
-
-```
-پرداخت (آنلاین/کیف پول/رسید دستی)
-        │ confirm_payment()  ← اتمی، idempotent، یکتا برای هر provider_ref
-        ▼
-      Order (idempotency_key="pay:<pid>")   status: provisioning
-        │ provision_order()
-        │  ├─ get_user روی همان پنل (برای بازیابی بعد از timeout)
-        │  ├─ create_user روی بهترین پنل (VIP: failover، FREE: یک پنل)
-        │  ├─ ذخیرهٔ panel_snapshot قبل از commit (برای بازیابی بدون تماس دوباره با پنل)
-        │  └─ UserConfig
-        ▼
-   active ──deliver_order_if_needed()──► پیام تحویل + QR (فقط یک‌بار، claim اتمی)
-        │
-        ├─ panel failure + compensation_mode=wallet ─► عودت خودکار به کیف پول (فقط یک‌بار)
-        └─ compensation_mode=manual ─► «سفارش خطا» در پنل مدیر: تلاش مجدد یا عودت
-```
-
-- زمان‌بند هر `RECONCILE_MINUTES` دقیقه: پرداخت‌های `settling` را بازیابی، سفارش‌های `provisioned_unsynced` را sync و سفارش‌های گیرکرده را بازیابی می‌کند.
-- تمدید: از `max(expire, now)` محاسبه می‌شود و سهمیهٔ باقی‌ماندهٔ فعال حفظ می‌شود (ترافیک مصرفی صفر نمی‌شود).
-- کد تخفیف: تخفیف پلن اول، سپس درصد کد روی قیمت تخفیف‌خورده؛ هر کد **یک‌بار برای هر کاربر** (روی پرداخت‌های `paid/settling`) و بازگشت شمارنده در لغو.
-
----
-
-## ۵) دکمه‌ها و جریان‌های مشتری
-
-| بخش | امکانات |
-|---|---|
-| 🛒 خرید | لیست پلن، کد تخفیف (VIP)، انتخاب درگاه، پرداخت با کیف پول، پرداخت آنلاین + «بررسی پرداخت» idempotent |
-| 🧾 رسید دستی | ارسال عکس رسید **یا** کد پیگیری/متن؛ رد خودکار رسید تکراری (`file_unique_id` + هش مرجع)؛ شمارهٔ پیگیری فقط بعد از تأیید مدیر قفل می‌شود (پس رسید ردشده دوباره قابل ارسال است) |
-| 📂 سرویس‌ها | نمایش مصرف/انقضا، sync از پنل، لینک ساب + QR، لینک‌های اتصال، تمدید، تمدید خودکار (VIP)، **ابطال و صدور لینک جدید** (VIP) |
-| 👛 کیف پول | شارژ آنلاین/رسید، تاریخچهٔ تراکنش‌ها |
-| 🎧 پشتیبانی | تیکتینگ (VIP) + نمایش قوانین/حریم خصوصی/بازپرداخت |
-| 👥 دعوت | لینک معرف VIP، پاداش درصدی با سقف/حداقل قابل تنظیم |
-
-## ۶) کنسول مدیریت (`/adm` یا `/adminhelp`)
-
-- 📊 آمار درآمد ۲۴ساعت/۷/۳۰ روز، کاربران، سرویس‌ها، تفکیک درگاه.
-- 🧾 صف پرداخت‌ها: نمایش فایل رسید، تأیید/رد **با دلیل** (ثبت ممیزی `reviewed_by/reviewed_at/reject_reason` و اطلاع به کاربر).
-- 📦 سفارش‌های خطا: تلاش مجدد ساخت، عودت به کیف پول، ریز وضعیت `panel_snapshot`.
-- 🖥 پنل‌ها: افزودن با ویزارد، تست اتصال، فعال/غیرفعال، اولویت/سقف کاربر، آدرس ساب، **نگاشت اینباند به پلن**.
-- 📦 پلن‌ها: افزودن/ویرایش فیلدبه‌فیلد/تخفیف/غیرفعال‌سازی.
-- 💳 درگاه‌ها: روشن/خاموش، تشخیص خودکار نقص پیکربندی (کلید/callback/کارت/USDT checksum)، کارت‌به‌کارت چرخشی.
-- 🎟 کد تخفیف (VIP)، 👥 کاربران (جستجو، مسدودسازی، تعدیل موجودی)، 📣 ارسال همگانی با پیش‌نمایش و نرخ ایمن، ⚙️ تنظیمات (شامل متن قوانین)، 💾 بکاپ رمزنگاری‌شده.
-
-## ۷) بکاپ و بازیابی
+### بکاپ رمزنگاری‌شده
 
 ```bash
 python -c "from app.services.backup import write_encrypted_backup; from pathlib import Path; print(write_encrypted_backup(Path('backups')))"
 ```
 
-- فایل `tintin_backup_YYYYmmdd_HHMMSS.tntbak` = `TNTBACKUP1::` + Fernet روی **اسنپ‌شات آنلاین SQLite** (سازگار با WAL).
-- کلید: `BACKUP_PASSWORD` یا `BACKUP_KEY` (توصیه‌شده، تا بکاپ پس از گم‌شدن سرور قابل بازیابی باشد)، در غیر این صورت از `SECRET_ENCRYPTION_KEY`. **بدون کلید، بکاپ قابل بازیابی نیست.**
-- بازیابی: `restore_encrypted_backup(blob)` ابتدا `PRAGMA integrity_check` می‌زند، نسخهٔ `.before_restore` می‌گیرد و سپس به‌صورت اتمی جایگزین می‌کند.
-- بکاپ خودکار روزانه (ساعت ۳ به بعد، ۷ نسخه نگهداری) با `auto_backup_enabled=1`.
+- قالب: `TNTBACKUP1::` + Fernet روی **اسنپ‌شات آنلاین SQLite** (سازگار با WAL)
+- کلید: `BACKUP_PASSWORD` / `BACKUP_KEY` (توصیه‌شده) وگرنه از `SECRET_ENCRYPTION_KEY` — **بدون کلید، بازیابی ممکن نیست**
+- بازیابی: `PRAGMA integrity_check` → نسخهٔ `before_restore` → جایگزینی اتمی
+- خودکار: روزانه بعد از ساعت ۳، نگهداری ۷ نسخه
+- در v1.2.0: کلید صریح (`passphrase`) بر متغیر محیطی **اولویت** دارد
+
+### سلامت سیستم
+
+```bash
+python -m app.tools.doctor          # خوانا برای ادمین؛ exit 1 در خطای بازدارنده
+python -m app.tools.doctor --json   # خروجی ماشین‌خوان برای مانیتورینگ
+```
+
+یا در ربات: **🩺 سلامت و عیب‌یابی سیستم** / دستور `/diagnose`.
+بررسی‌ها: توکن و مدیران، `PUBLIC_BASE_URL`، کلید رمزنگاری و بکاپ، لایسنس، `integrity_check` و حجم دیتابیس، تازگی بکاپ، پرداخت/سفارش گیرکرده، پنل‌ها (HTTPS/اعتبارنامه/آفلاین)، آمادگی درگاه‌ها، رسیدهای در انتظار.
+
+### زمان‌بندها
+
+| کار | پیش‌فرض |
+|---|---|
+| بازیابی سفارش‌های گیرکرده | هر `RECONCILE_MINUTES` |
+| بررسی انقضا + تمدید خودکار | هر `EXPIRY_CHECK_MINUTES` |
+| تازه‌سازی لایسنس | هر ۶ ساعت |
+| بکاپ روزانه | هر ساعت بررسی، اجرا بعد از ۰۳:۰۰ |
+
+### Callback server
+
+`GET /healthz` برای liveness و `* /callback/{gateway}` برای بازگشت درگاه‌ها. برای درگاه‌های آنلاین `PUBLIC_BASE_URL` باید با **HTTPS** به این سرویس اشاره کند.
 
 ---
 
-## ۸) بررسی سلامت
+<a id="dev"></a>
+
+## 🧑‍💻 توسعه و آزمون
 
 ```bash
 python -m compileall -q app alembic tests
-python -m unittest discover -s tests -t .     # 110 تست
-python -m alembic current                      # نشان‌دهندهٔ 0004_orders
+python -m pyflakes app
+python -m unittest discover -s tests -t .     # 115 تست
+python -m alembic current                     # انتظار: 0004_orders
 ```
 
-تست‌ها: لایسنس fail-closed، رمزنگاری، مهاجرت‌ها، همهٔ درگاه‌های ریالی/رمزارزی (sandbox fixtures)، تسویهٔ اتمی/رقابتی، رسید تکراری، ماشین حالت سفارش + بازیابی timeout، تمدید، کد تخفیف، آداپتورهای Marzban/Pasarguard/3x-ui (مدرن+قدیمی) با fixtureهای رسمی، بکاپ رمزنگاری‌شده و مسیرهای هندلر.
-
-## ۹) نسخه‌ها
-
-- **v1.2.0**: صفحهٔ سلامت و عیب‌یابی (`/diagnose` + `python -m app.tools.doctor`)، CI چندنسخه‌ای (Python 3.11/3.12)، گردش‌کار امنیتی (pip-audit + CodeQL)، الگوی رسمی ریلیز، مجوز اختصاصی. جزئیات در [`CHANGELOG.md`](CHANGELOG.md).
-- **v1.1.0**: سخت‌سازی امنیتی، بازنویسی درگاه‌ها بر اساس مستندات، ماشین حالت سفارش، رسید دستی با ممیزی، تمدید/تمدید خودکار، تیکتینگ، کد تخفیف، کنسول کامل مدیریت، بکاپ رمزنگاری‌شده، زمان‌بند بازیابی، آداپتورهای پنل بر اساس کد منبع رسمی.
-- **v1.0.0**: نسخهٔ پایه.
-
-## ۱۰) عیب‌یابی و سلامت
-
-```bash
-python -m app.tools.doctor          # گزارش خوانا برای ادمین، کد خروج 1 در صورت خطای بازدارنده
-python -m app.tools.doctor --json   # خروجی ماشین‌خوان برای مانیتورینگ/CI
+```mermaid
+flowchart LR
+    A[app/handlers] --> B[app/services]
+    B --> C[app/payments / app/panels]
+    B --> D[app/database]
+    E[app/webhook] --> B
+    F[app/tools] --> B
 ```
 
-یا در ربات: **پنل مدیریت ← 🩺 سلامت و عیب‌یابی سیستم** (و دستور `/diagnose`).
-موارد بررسی‌شده: توکن/مدیران، آدرس عمومی callback، کلید رمزنگاری و بکاپ، لایسنس، سلامت و حجم دیتابیس،
-تازگی بکاپ، صف پرداخت/سفارش‌های گیرکرده، پنل‌ها (HTTPS/اعتبارنامه/آفلاین)، آمادگی درگاه‌ها و رسیدهای در انتظار.
+```
+app/
+├─ handlers/      کاربر و کنسول مدیریت
+├─ services/      سفارش، تسویه، رسید، تمدید، تیکت، بکاپ، سلامت
+├─ payments/      درگاه‌های ریالی/رمزارزی/کارت + مدیر درگاه
+├─ panels/        Marzban · PasarGuard · 3x-ui
+├─ tools/         doctor · license_cli
+├─ utils/         امنیت، QR، کیبورد، متن، نرخ
+└─ webhook.py     Callback server
+```
 
-## ۱۱) انتشار نسخه
+تست‌ها شامل: لایسنس fail-closed، رمزنگاری، مهاجرت‌ها، همهٔ درگاه‌ها با fixture، تسویهٔ اتمی/رقابتی، رسید تکراری، ماشین حالت سفارش + بازیابی timeout، تمدید، کد تخفیف، آداپتورهای پنل (مدرن و قدیمی)، بکاپ رمزنگاری‌شده، مسیرهای هندلر و **پایداری انتشار** (هم‌خوانی نسخه/مستندات/CI).
 
-الگوی رسمی متن ریلیز، قواعد نسخه‌گذاری و چک‌لیست انتشار در [`docs/RELEASE_TEMPLATE.md`](docs/RELEASE_TEMPLATE.md) است.
-همهٔ تغییرات در [`CHANGELOG.md`](CHANGELOG.md) ثبت می‌شوند.
+---
 
-## ۱۲) مجوز
+<a id="releases"></a>
 
-نرم‌افزار **اختصاصی (Proprietary)** — Copyright © 2026 Dark-Sky07. نصب روی سرورهای خودتان مجاز است؛
-بازتوزیع/فروش/انتشار سورس بدون اجازهٔ کتبی ممنوع. متن کامل در [`LICENSE`](LICENSE).
-گزارش آسیب‌پذیری طبق [`SECURITY.md`](SECURITY.md).
+## 📦 نسخه‌ها
+
+| نسخه | سرخط |
+|---|---|
+| **[v1.2.1](https://github.com/Dark-Sky07/Tin-Tin/releases/tag/v1.2.1)** ⭐ | صفحهٔ اصلی حرفه‌ای، تست‌های پایداری مستندات، اولویت کلید صریح بکاپ |
+| [v1.2.0](https://github.com/Dark-Sky07/Tin-Tin/releases/tag/v1.2.0) | سلامت و عیب‌یابی، CI چندنسخه‌ای، گردش‌کار امنیتی، الگوی رسمی ریلیز، مجوز اختصاصی |
+| [v1.1.0](https://github.com/Dark-Sky07/Tin-Tin/releases/tag/v1.1.0) | تسویهٔ اتمی، ماشین حالت سفارش، رسید دستی با ممیزی، بازنویسی درگاه‌ها و پنل‌ها، کنسول کامل، بکاپ رمزنگاری‌شده |
+| [v1.0.0](https://github.com/Dark-Sky07/Tin-Tin/releases/tag/v1.0.0) | نسخهٔ پایه |
+
+- قواعد نسخه‌گذاری و متن ریلیز: [`docs/RELEASE_TEMPLATE.md`](docs/RELEASE_TEMPLATE.md)
+- تاریخچهٔ کامل: [`CHANGELOG.md`](CHANGELOG.md)
+
+---
+
+<a id="faq"></a>
+
+## ❓ پرسش‌های متداول
+
+<details>
+<summary><b>آیا بدون لایسنس VIP کار می‌کند؟</b></summary>
+
+بله، در نسخهٔ FREE: خرید، کیف پول، سرویس‌ها، کارت‌به‌کارت ساده و یک پنل با حداکثر ۵ پلن. درگاه‌های آنلاین، چند پنل، تیکت، کد تخفیف، تمدید خودکار و ارسال همگانی نیازمند VIP هستند.
+</details>
+
+<details>
+<summary><b>فروش کار نمی‌کند / درگاه‌ها خالی است.</b></summary>
+
+`python -m app.tools.doctor` را اجرا کنید. شایع‌ترین علت‌ها: نبود کلید درگاه، خالی‌بودن `PUBLIC_BASE_URL` (بدون آن callback تأیید نمی‌شود) و نبود کارت فعال برای کارت‌به‌کارت.
+</details>
+
+<details>
+<summary><b>می‌توانم پنل خودم را اضافه کنم؟</b></summary>
+
+اگر API آن با یکی از سه خانوادهٔ Marzban/PasarGuard/3x-ui سازگار باشد بله؛ در آداپتورهای `app/panels/` یک کلاس جدید اضافه کنید. برای فورک‌های خیلی خاص، پیش از فروش واقعی روی sandbox آزمون بگیرید.
+</details>
+
+<details>
+<summary><b>بکاپ را چطور بازیابی کنم؟</b></summary>
+
+```python
+from app.services.backup import restore_encrypted_backup
+restore_encrypted_backup(open("backup.tntbak","rb").read())
+```
+کلید همان `BACKUP_PASSWORD` (یا `SECRET_ENCRYPTION_KEY`) زمان بکاپ است؛ نسخهٔ فعلی قبل از جایگزینی به‌صورت `*.before_restore` نگه داشته می‌شود.
+</details>
+
+<details>
+<summary><b>هزینهٔ ترافیک/تعداد کاربر چقدر است؟</b></summary>
+
+محدودیت‌ها روی همین ربات، نه پنل. یک instance برای چند صد کاربر معمولی کافی است؛ برای مقیاس بیشتر، پنل و دیتابیس را جدا و workerها را افقی کنید.
+</details>
+
+---
+
+## ⚠️ نکتهٔ مهم پیش از فروش
+
+این پروژه یک **اسکلت عملیاتی سخت‌شده** است، نه تضمین سازگاری با تمام نسخه‌ها و فورک‌های پنل/درگاه. آداپتورها با کد منبع رسمی و fixtureهای آزمون نوشته شده‌اند؛ اما پیش از فروش واقعی:
+
+1. روی نسخهٔ دقیق پنل خودتان یک خرید آزمایشی بگیرید.
+2. هر درگاه را در **sandbox** خودش یک‌بار انتها‌به‌انتها بیازمایید.
+3. `python -m app.tools.doctor` را روی سرور واقعی سبز کنید.
+
+---
+
+<p align="center">
+  <sub>ساخته‌شده با ❤️ برای فروشندگان VPN — <a href="https://t.me/DarkSky07">@DarkSky07</a></sub><br>
+  <sub>© 2026 Dark-Sky07 · <a href="LICENSE">مجوز اختصاصی</a></sub>
+</p>

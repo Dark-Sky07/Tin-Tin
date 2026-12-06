@@ -47,7 +47,7 @@ class Settings:
     """Application settings loaded from environment."""
 
     # Version
-    VERSION: str = "1.2.0"
+    VERSION: str = "1.2.1"
 
     # Telegram
     BOT_TOKEN: str = _env_str("BOT_TOKEN", "")

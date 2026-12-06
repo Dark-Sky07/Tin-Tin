@@ -23,10 +23,59 @@ class ReleaseHygieneTests(unittest.TestCase):
                if re.search(r"(^|/)(\.env|.*\.pem|.*\.key|.*\.db)$", line)]
         self.assertEqual(bad, [])
 
+    def test_readme_documents_every_gateway(self):
+        from app.payments.manager import list_available_gateways
+        from tests.helpers import temp_db
+
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        with temp_db():
+            gateways = list_available_gateways()
+        self.assertGreaterEqual(len(gateways), 10)
+        for gw in gateways:
+            self.assertIn(gw["display"], readme, f"README must document gateway {gw['name']}")
+
+    def test_readme_documents_every_panel_family(self):
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        for panel in ("marzban", "pasarguard", "3x-ui", "alireza_xui", "phoenix"):
+            self.assertIn(panel, readme, f"README must mention panel type {panel}")
+
+    def test_readme_relative_links_exist(self):
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        links = re.findall(r"\]\((?!https?:|#|mailto:)([^)]+)\)", readme)
+        self.assertTrue(links, "expected relative links in README")
+        tracked = set(__import__("subprocess").run(
+            ["git", "ls-files"], cwd=ROOT, capture_output=True, text=True).stdout.split())
+        for link in links:
+            target = link.split("#")[0]
+            self.assertTrue(
+                (ROOT / target).exists() or target in tracked,
+                f"README links to a missing file: {link}",
+            )
+
+    def test_readme_table_of_contents_anchors_exist(self):
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        used = set(re.findall(r'href="#([^"]+)"', readme))
+        defined = set(re.findall(r'id="([^"]+)"', readme))
+        self.assertTrue(used, "README should have an in-page table of contents")
+        self.assertEqual(sorted(used - defined), [], "TOC points at missing anchors")
+
+    def test_readme_test_count_matches_changelog(self):
+        """The badge, the README command comment and the CHANGELOG must agree."""
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        badge = re.search(r"tests-(\d+)%20passing", readme)
+        self.assertIsNotNone(badge, "README must show a test-count badge")
+        count = badge.group(1)
+        self.assertIn(f"{count} تست", readme, "README command comment must match its badge")
+        changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+        current = changelog.split("## v1.1.0")[0]
+        persian = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+        self.assertIn(f"{count.translate(persian)} تست", current,
+                      "CHANGELOG's current section must state the same test count")
+
     def test_release_docs_exist(self):
         for rel in ("LICENSE", "SECURITY.md", "CHANGELOG.md", "docs/RELEASE_TEMPLATE.md",
-                    ".github/workflows/ci.yml", "Dockerfile", "docker-compose.yml",
-                    "deploy/tintin-bot.service"):
+                    ".github/workflows/ci.yml", ".github/workflows/security.yml",
+                    "Dockerfile", "docker-compose.yml", "deploy/tintin-bot.service"):
             self.assertTrue((ROOT / rel).exists(), f"missing {rel}")
 
     def test_ci_workflow_runs_the_test_suite(self):

@@ -1,7 +1,7 @@
 services:
   bot:
     build: .
-    image: tintin-vpn-bot:1.2.0
+    image: tintin-vpn-bot:1.2.1
     container_name: tintin-bot
     restart: unless-stopped
     env_file:
