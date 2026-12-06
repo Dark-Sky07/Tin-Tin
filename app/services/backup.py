@@ -7,7 +7,6 @@ Key source:
     via HKDF-SHA256 with a distinct salt/info domain.
 """
 import base64
-import hashlib
 import io
 import logging
 import os

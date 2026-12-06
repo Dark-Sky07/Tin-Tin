@@ -1,10 +1,8 @@
 """
 TinTin VPN Bot - Database Layer (SQLAlchemy + SQLite)
 """
-import json
 import logging
 from datetime import datetime, timezone
-from typing import Optional
 
 from sqlalchemy import (
     JSON, Boolean, Column, DateTime, Float, ForeignKey, Integer,

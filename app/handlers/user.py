@@ -10,7 +10,7 @@ from telegram.ext import ContextTypes
 
 from app.config import settings
 from app.database import (
-    Order, Payment, Plan, SessionLocal, Transaction, User, UserConfig,
+    Payment, SessionLocal, Transaction, User, UserConfig,
     get_or_create_user, get_setting,
 )
 from app.licensing import Edition, get_edition
@@ -30,11 +30,11 @@ from app.services.tickets import (
 from app.utils.helpers import is_admin, to_int
 from app.utils.keyboards import (
     back_kb, charge_amounts_kb, config_list_kb, config_manage_kb, main_menu_kb,
-    pay_methods_kb, plan_detail_kb, plans_kb, support_kb, wallet_kb,
+    pay_methods_kb, plans_kb, support_kb, wallet_kb,
 )
 from app.utils.qr import make_qr
 from app.utils.texts import (
-    delivery_text, esc, format_days, format_toman, format_traffic, plan_card, welcome_text,
+    esc, format_days, format_toman, format_traffic, plan_card, welcome_text,
 )
 
 log = logging.getLogger(__name__)
@@ -95,7 +95,7 @@ def _rate_limited(user_id: int) -> bool:
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
     tg = update.effective_user
     clear_user_state(context)
-    user = get_or_create_user(tg.id, tg.username, tg.first_name)
+    get_or_create_user(tg.id, tg.username, tg.first_name)
     db = SessionLocal()
     try:
         u = db.query(User).filter(User.telegram_id == tg.id).first()
@@ -1136,7 +1136,6 @@ async def user_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
         db = SessionLocal()
         try:
             p = db.get(Payment, rpid)
-            gw = p.gateway if p else ""
             existing_file = p.receipt_file_id if p else None
             existing_unique = p.receipt_unique_id if p else None
             existing_type = p.receipt_type if p else None

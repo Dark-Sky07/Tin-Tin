@@ -1,11 +1,8 @@
 """Full admin console: receipts, orders, panels, plans, gateways, discounts, users, broadcast, tickets."""
 import asyncio
-import io
 import logging
-import os
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.error import BadRequest, Forbidden
 from telegram.ext import ContextTypes
@@ -16,7 +13,7 @@ from app.database import (
     Ticket, Transaction, User, UserConfig, get_setting, set_setting,
 )
 from app.licensing import Edition, activate_license, deactivate_license, get_edition, get_license_info
-from app.payments.manager import GATEWAY_FEATURES, gateway_config_issues, is_gateway_enabled, list_available_gateways
+from app.payments.manager import gateway_config_issues, is_gateway_enabled, list_available_gateways
 from app.services.orders import compensate_order, deliver_order_if_needed, provision_order, retry_order
 from app.services.receipts import MANUAL_GATEWAYS, build_admin_review_summary, reject_payment
 from app.services.sales import confirm_payment

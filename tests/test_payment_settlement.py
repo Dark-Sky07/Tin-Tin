@@ -182,3 +182,31 @@ class SettlementTests(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WebhookRouterTests(unittest.TestCase):
+    def test_cancelled_payment_detaches_without_session_error(self):
+        from app.webhook import _find_payment
+        with temp_db():
+            from app.database import _seed_defaults
+            _seed_defaults()
+            pid = create_pending_payment(5001, "zarinpal", 100_000, {"plan_id": 1})
+            db = SessionLocal()
+            try:
+                row = db.get(Payment, pid)
+                row.authority = "A00000000000000000000000000000001234"  # set by handler after gateway request
+                db.commit()
+                auth = row.authority
+            finally:
+                db.close()
+            p, reason = _find_payment("zarinpal", {"Authority": auth, "Status": "NOK"})
+            self.assertEqual(reason, "cancelled")
+            self.assertIsNotNone(p)
+            self.assertEqual(p.id, pid)
+            self.assertEqual(p.gateway, "zarinpal")  # readable after session close
+
+    def test_mismatched_authority_is_not_accepted(self):
+        from app.webhook import _find_payment
+        with temp_db():
+            p, _ = _find_payment("zarinpal", {"Authority": "does-not-exist", "Status": "OK"})
+            self.assertIsNone(p)

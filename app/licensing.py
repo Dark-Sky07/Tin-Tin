@@ -31,7 +31,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
 from app.config import settings
-from app.database import SessionLocal, License, get_setting, set_setting
+from app.database import SessionLocal, License, set_setting
 
 logger = logging.getLogger(__name__)
 

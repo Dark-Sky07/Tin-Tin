@@ -20,7 +20,7 @@ from typing import Any
 from sqlalchemy import update
 
 from app.database import (
-    Order, Panel, Payment, Plan, SessionLocal, Transaction, User, UserConfig, get_setting,
+    Order, Payment, Plan, SessionLocal, Transaction, User, UserConfig, get_setting,
 )
 from app.panels.base import PanelUser
 from app.panels.manager import PanelManager

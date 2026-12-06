@@ -1,7 +1,6 @@
 """
 TinTin VPN Bot - Helpers
 """
-import re
 import secrets
 import string
 import time

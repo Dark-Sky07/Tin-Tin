@@ -63,6 +63,20 @@ async def _request_data(request: web.Request, raw: bytes) -> dict[str, Any]:
     return data
 
 
+def _detach(p: Payment | None) -> Payment | None:
+    """Return an ORM Payment that is safe to read after its session is closed."""
+    if p is None:
+        return None
+    from sqlalchemy import inspect as sa_inspect
+    if sa_inspect(p).detached:
+        return p
+    from sqlalchemy.orm import Session
+    session = Session.object_session(p)
+    if session is not None:
+        session.expunge(p)
+    return p
+
+
 def _find_payment(gateway: str, data: dict[str, Any]) -> tuple[Payment | None, str]:
     """Locate payment and cross-check authority/order fields against DB (never trust caller)."""
     order_keys = ("order_id", "orderId", "clientrefid", "clientRefId")

@@ -5,10 +5,9 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from sqlalchemy import or_
 
 from app.config import settings
-from app.database import Payment, Plan, SessionLocal, User, UserConfig
+from app.database import Payment, Plan, SessionLocal, User
 
 log = logging.getLogger(__name__)
 

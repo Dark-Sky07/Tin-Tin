@@ -2,15 +2,14 @@
 import logging
 import time
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 
 from app.database import (
-    DiscountCode, Payment, Plan, SessionLocal, Transaction, User, UserConfig, get_setting,
+    DiscountCode, Payment, Plan, SessionLocal, Transaction, User, get_setting,
 )
-from app.panels.manager import PanelManager
 from app.payments.base import VerifyResponse
 from app.utils.helpers import gen_panel_username
 from app.utils.security import redact

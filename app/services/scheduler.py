@@ -4,11 +4,10 @@ import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from sqlalchemy import update
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
 from app.config import settings
-from app.database import Order, Payment, SessionLocal, Transaction, User, UserConfig, get_setting, set_setting
+from app.database import Payment, SessionLocal, User, UserConfig, get_setting, set_setting
 from app.licensing import Edition, get_edition
 from app.services.orders import deliver_order_if_needed, provision_order, reconcile_orders, reconcile_stale_payments
 from app.utils.texts import esc, format_toman
