@@ -312,22 +312,22 @@ def _evaluate_license(lic: License | None, allow_network: bool = True) -> tuple[
             try:
                 fresh = _verify_with_server(key, lic.hwid or get_hwid())
                 fresh["source"] = "server"
-                db = SessionLocal()
-                try:
-                    row = db.get(License, lic.id)
-                    if row:
-                        for k, v in _claims_to_record_fields(fresh).items():
-                            setattr(row, k, v)
-                        db.commit()
-                finally:
-                    db.close()
-                return Edition.VIP, fresh, ""
             except LicenseValidationError as exc:
                 # Only network-type failures may use bounded offline grace; explicit rejection revokes.
                 if "ارتباط" in str(exc) and grace_deadline and now < grace_deadline:
                     logger.warning("License server unreachable; within offline grace until %s", grace_deadline)
                     return Edition.VIP, claims, ""
                 return Edition.FREE, None, str(exc)
+            db = SessionLocal()
+            try:
+                row = db.get(License, lic.id)
+                if row:
+                    for k, v in _claims_to_record_fields(fresh).items():
+                        setattr(row, k, v)
+                    db.commit()
+            finally:
+                db.close()
+            return Edition.VIP, fresh, ""
         if grace_deadline and now < grace_deadline and settings.LICENSE_SERVER_URL == "":
             return Edition.FREE, None, "سرور لایسنس پیکربندی نشده است."
 
@@ -439,16 +439,16 @@ def activate_license(key: str, hwid: str | None = None) -> tuple[bool, str]:
         )
         db.add(lic)
         db.commit()
-        set_setting("license_key", stored_key[:128] if not stored_key.startswith("srv:") else "server-managed")
-        logger.info("VIP license activated: license_id=%s expires_at=%s", claims["lid"], fields["expire_at"])
-        exp_str = fields["expire_at"].strftime("%Y-%m-%d")
-        return True, f"✅ لایسنس VIP با موفقیت فعال شد!\nاعتبار تا: {exp_str}\nهمهٔ قابلیت‌های مجاز باز شد 🎉"
     except Exception:
         db.rollback()
         logger.exception("License activation DB write failed")
         return False, "❌ خطا در ذخیرهٔ لایسنس در پایگاه داده."
     finally:
         db.close()
+    set_setting("license_key", stored_key[:128] if not stored_key.startswith("srv:") else "server-managed")
+    logger.info("VIP license activated: license_id=%s expires_at=%s", claims["lid"], fields["expire_at"])
+    exp_str = fields["expire_at"].strftime("%Y-%m-%d")
+    return True, f"✅ لایسنس VIP با موفقیت فعال شد!\nاعتبار تا: {exp_str}\nهمهٔ قابلیت‌های مجاز باز شد 🎉"
 
 
 def deactivate_license() -> bool:
@@ -456,10 +456,10 @@ def deactivate_license() -> bool:
     try:
         db.query(License).update({License.is_active: False})
         db.commit()
-        set_setting("license_key", "")
-        return True
     finally:
         db.close()
+    set_setting("license_key", "")
+    return True
 
 
 def get_license_info() -> dict[str, Any]:

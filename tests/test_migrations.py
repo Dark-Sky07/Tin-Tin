@@ -3,11 +3,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from alembic import command
 from sqlalchemy import create_engine, inspect, text
 
 from app.config import settings
-from app.database import SessionLocal
-from app.migrations import run_migrations
+from app.migrations import _alembic_config, run_migrations
 from app.utils.security import get_cipher, reset_cipher_for_tests
 
 
@@ -23,41 +23,36 @@ class MigrationTests(unittest.TestCase):
             self.assertIn("alembic_version", insp.get_table_names())
             lic_cols = {c["name"] for c in insp.get_columns("licenses")}
             self.assertTrue({"key_hash", "payload", "verified_at", "cache_until"}.issubset(lic_cols))
+            pay_cols = {c["name"] for c in insp.get_columns("payments")}
+            self.assertIn("provider_ref", pay_cols)
             with engine.connect() as conn:
                 ver = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-                self.assertEqual(ver, "0002_security")
+                self.assertEqual(ver, "0003_provider_ref")
         finally:
             engine.dispose()
 
     def test_v1_database_is_stamped_upgraded_and_secrets_encrypted(self):
-        # Build an exact v1.0.0 schema by checking out the baseline structure via raw DDL
         with tempfile.TemporaryDirectory() as tmp:
             db_path = Path(tmp) / "v1.db"
-            engine = create_engine(f"sqlite:///{db_path}")
+            url = f"sqlite:///{db_path}"
+            engine = create_engine(url)
+            # Create exact v1.0.0 schema via baseline migration, then remove alembic_version
+            # to simulate a database created by v1.0.0's Base.metadata.create_all().
+            cfg = _alembic_config(url)
+            command.upgrade(cfg, "0001_baseline")
             with engine.begin() as conn:
-                conn.execute(text(
-                    "CREATE TABLE users (id INTEGER PRIMARY KEY, telegram_id INTEGER UNIQUE, is_admin BOOLEAN)"
-                ))
-                conn.execute(text(
-                    "CREATE TABLE panels (id INTEGER PRIMARY KEY, name VARCHAR(128), base_url VARCHAR(512), "
-                    "password VARCHAR(256), api_token TEXT)"
-                ))
-                conn.execute(text(
-                    "CREATE TABLE licenses (id INTEGER PRIMARY KEY, key VARCHAR(128) UNIQUE, is_active BOOLEAN)"
-                ))
-                conn.execute(text(
-                    "CREATE TABLE settings (key VARCHAR(128) PRIMARY KEY, value TEXT)"
-                ))
+                conn.execute(text("DROP TABLE alembic_version"))
                 conn.execute(text("INSERT INTO panels (name, base_url, password, api_token) VALUES ('p','https://x','plainpw','plaintok')"))
                 conn.execute(text("INSERT INTO licenses (key, is_active) VALUES ('TNT-FAKE-KEY-000000-AAAA', 1)"))
                 conn.execute(text("INSERT INTO settings (key, value) VALUES ('zarinpal_merchant', 'plain-merchant')"))
+                conn.execute(text("INSERT INTO users (telegram_id, balance) VALUES (42, 0)"))
 
             with patch.object(settings, "SECRET_ENCRYPTION_KEY", "migration-test-key"):
                 reset_cipher_for_tests()
                 run_migrations(engine)
                 with engine.connect() as conn:
                     ver = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-                    self.assertEqual(ver, "0002_security")
+                    self.assertEqual(ver, "0003_provider_ref")
                     pwd, tok = conn.execute(text("SELECT password, api_token FROM panels")).one()
                     self.assertTrue(pwd.startswith("ENC::"))
                     self.assertTrue(tok.startswith("ENC::"))

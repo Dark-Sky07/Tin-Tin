@@ -167,6 +167,7 @@ class Payment(Base):
     status = Column(String(32), default="pending")  # pending/paid/failed/expired
     authority = Column(String(256), nullable=True)
     track_id = Column(String(256), nullable=True)
+    provider_ref = Column(String(160), nullable=True, index=True)  # unique verified provider tx ref
     receipt_url = Column(Text, nullable=True)
     card_number = Column(String(32), nullable=True)
     extra = Column(JSON, nullable=True)
@@ -247,7 +248,7 @@ engine = create_engine(
     echo=False,
     connect_args={"check_same_thread": False} if "sqlite" in settings.DATABASE_URL else {},
 )
-SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, expire_on_commit=False, bind=engine)
 
 
 def init_db():
@@ -351,6 +352,7 @@ def _gen_referral_code(telegram_id: int) -> str:
 
 
 def get_setting(key: str, default: str = "") -> str:
+    from sqlalchemy.exc import SQLAlchemyError
     db = SessionLocal()
     try:
         row = db.get(Setting, key)
@@ -362,6 +364,9 @@ def get_setting(key: str, default: str = "") -> str:
                 register_secret(val)
             return val if val is not None else default
         return row.value
+    except SQLAlchemyError:
+        # Settings table may not exist before init_db() / during early imports.
+        return default
     finally:
         db.close()
 

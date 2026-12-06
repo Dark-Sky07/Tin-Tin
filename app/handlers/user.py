@@ -5,9 +5,12 @@ from telegram.ext import ContextTypes
 
 from app.database import Payment, Plan, SessionLocal, User, UserConfig, get_or_create_user
 from app.licensing import Edition, get_edition
-from app.payments.manager import get_gateway
+from app.payments.manager import build_callback_url, get_gateway
 from app.payments.base import PaymentRequest
-from app.services.sales import active_plans, confirm_payment, create_pending_payment, get_plan, methods_for_user, purchase_plan
+from app.services.sales import (
+    SettleResult, active_plans, confirm_payment, create_pending_payment, get_plan,
+    methods_for_user, purchase_plan, verify_online_payment,
+)
 from app.utils.helpers import is_admin
 from app.utils.keyboards import main_menu_kb, plans_kb, plan_detail_kb, pay_methods_kb, wallet_kb, back_kb
 from app.utils.texts import welcome_text, plan_card, format_toman, delivery_text
@@ -112,12 +115,18 @@ async def checkout(update: Update, context: ContextTypes.DEFAULT_TYPE, data: str
             db.close()
     extra = {"plan_id": plan_id}
     payment_id = create_pending_payment(q.from_user.id, gateway_name, amount, extra)
-    response = await gateway.create_payment(PaymentRequest(amount=int(amount), user_id=q.from_user.id, description=f"خرید {plan.name}", extra={"plan_id": plan_id}))
-    if not response.success:
-        await q.edit_message_text(f"ایجاد پرداخت ناموفق بود: {response.message}", reply_markup=back_kb(f"buy:pay:{plan_id}")); return
+    response = await gateway.create_payment(PaymentRequest(
+        amount=int(round(amount)), user_id=q.from_user.id, description=f"خرید {plan.name}",
+        callback_url=build_callback_url(gateway_name), payment_id=payment_id, extra={"plan_id": plan_id},
+    ))
     db = SessionLocal()
     try:
         p = db.get(Payment, payment_id)
+        if not response.success:
+            p.status = "failed"
+            db.commit()
+            await q.edit_message_text(f"ایجاد پرداخت ناموفق بود:\n{response.message}", reply_markup=back_kb(f"buy:pay:{plan_id}"))
+            return
         p.authority = response.authority
         p.card_number = (response.extra or {}).get("card_number")
         p.extra = {**extra, **(response.extra or {})}
@@ -127,58 +136,102 @@ async def checkout(update: Update, context: ContextTypes.DEFAULT_TYPE, data: str
     if gateway_name in ("card_simple", "card_rotating", "crypto_manual"):
         extra_text = response.extra or {}
         crypto_amount = f"\nمبلغ دقیق: <b>{extra_text.get('usdt_amount')} USDT (شبکه TRC20)</b>" if gateway_name == "crypto_manual" else ""
+        owner_line = f"\nبه نام: {extra_text.get('owner', '')} ({extra_text.get('bank', '')})" if gateway_name != "crypto_manual" else ""
         msg = (f"مبلغ: <b>{format_toman(amount)}</b>{crypto_amount}\n"
-               f"شماره کارت/آدرس: <code>{response.payment_url}</code>\n"
-               f"به نام: {extra_text.get('owner', '')}\n\n"
+               f"شماره کارت/آدرس: <code>{response.payment_url}</code>{owner_line}\n\n"
                "پس از پرداخت، رسید را برای پشتیبانی ارسال کنید.")
         await q.edit_message_text(msg, reply_markup=back_kb(), parse_mode="HTML")
     elif gateway_name == "balance":
-        changed, user_id, paid_plan = confirm_payment(payment_id)
-        if not changed:
-            await q.edit_message_text("پرداخت کیف پول انجام نشد.", reply_markup=back_kb()); return
-        await _deliver(context, user_id, paid_plan)
+        settle = confirm_payment(payment_id)
+        if not settle.changed:
+            await q.edit_message_text(settle.message or "پرداخت کیف پول انجام نشد.", reply_markup=back_kb())
+            return
+        await _deliver(context, settle.user_id, settle.plan_id)
         await q.edit_message_text("پرداخت از کیف پول ثبت شد ✅")
-    else:
+    elif gateway_name == "nowpayments":
+        ex = response.extra or {}
+        rows = [
+            [InlineKeyboardButton("✅ بررسی پرداخت", callback_data=f"pay:check:{payment_id}")],
+            [InlineKeyboardButton("🔙 منوی اصلی", callback_data="menu:main")],
+        ]
         await q.edit_message_text(
-            f"برای پرداخت روی دکمه زیر بزنید.\nمبلغ: {format_toman(amount)}\nپس از پرداخت وضعیت را بررسی کنید.",
-            reply_markup=InlineKeyboardMarkup([
-                [InlineKeyboardButton("پرداخت آنلاین", url=response.payment_url)],
-                [InlineKeyboardButton("✅ بررسی پرداخت", callback_data=f"pay:check:{payment_id}")],
-                [InlineKeyboardButton("🔙 منوی اصلی", callback_data="menu:main")],
-            ]),
+            f"₮ <b>پرداخت NowPayments</b>\n\n"
+            f"مبلغ دقیق واریز: <code>{ex.get('pay_amount')}</code> <b>{str(ex.get('pay_currency', 'usdttrc20')).upper()}</b>\n"
+            f"شبکه: <b>{ex.get('network', 'TRC20')}</b>\n"
+            f"آدرس مقصد:\n<code>{response.payment_url}</code>\n\n"
+            "پس از واریز و تأیید شبکه، دکمهٔ «بررسی پرداخت» را بزنید.",
+            reply_markup=InlineKeyboardMarkup(rows), parse_mode="HTML",
         )
+    else:
+        rows = []
+        if response.payment_url:
+            rows.append([InlineKeyboardButton("💳 پرداخت آنلاین", url=response.payment_url)])
+        rows.append([InlineKeyboardButton("✅ بررسی پرداخت", callback_data=f"pay:check:{payment_id}")])
+        if gateway_name == "payping" and not build_callback_url("payping"):
+            rows.append([InlineKeyboardButton("🔢 ثبت کد پیگیری پی‌پینگ", callback_data=f"pay:refid:{payment_id}")])
+        rows.append([InlineKeyboardButton("🔙 منوی اصلی", callback_data="menu:main")])
+        await q.edit_message_text(
+            f"برای پرداخت روی دکمه زیر بزنید.\nمبلغ: <b>{format_toman(amount)}</b>\n"
+            f"شمارهٔ سفارش: <code>{payment_id}</code>\n\nپس از پرداخت وضعیت را بررسی کنید.",
+            reply_markup=InlineKeyboardMarkup(rows), parse_mode="HTML",
+        )
+
+
+async def notify_settled_payment(bot, payment_id: int, settle: SettleResult):
+    """Shared post-settlement notification + delivery for button checks and HTTP callbacks."""
+    if settle.referrer_id and settle.referral_bonus > 0:
+        try:
+            await bot.send_message(
+                settle.referrer_id,
+                f"🎁 پاداش زیرمجموعه‌گیری: مبلغ <b>{format_toman(settle.referral_bonus)}</b> "
+                f"از خرید زیرمجموعه به کیف پول شما اضافه شد.",
+                parse_mode="HTML",
+            )
+        except Exception:
+            log.warning("Could not notify referrer %s", settle.referrer_id)
+    if settle.plan_id:
+        class _Ctx:
+            pass
+        ctx = _Ctx()
+        ctx.bot = bot
+        await _deliver(ctx, settle.user_id, settle.plan_id)
+    else:
+        await bot.send_message(
+            settle.user_id,
+            f"✅ پرداخت شما با موفقیت تأیید شد و مبلغ <b>{format_toman(_payment_amount(payment_id))}</b> به کیف پول شما اضافه شد.",
+            parse_mode="HTML",
+        )
+
+
+def _payment_amount(payment_id: int) -> float:
+    db = SessionLocal()
+    try:
+        p = db.get(Payment, payment_id)
+        return p.amount if p else 0.0
+    finally:
+        db.close()
+
 
 async def check_online_payment(update: Update, context: ContextTypes.DEFAULT_TYPE, payment_id: int):
     q = update.callback_query
-    db = SessionLocal()
-    try:
-        payment = db.get(Payment, payment_id)
-        if not payment or payment.user_id != q.from_user.id:
-            await q.answer("پرداخت پیدا نشد", show_alert=True)
-            return
-        if payment.status == "paid":
-            await q.answer("این پرداخت قبلاً ثبت شده است", show_alert=True)
-            return
-        if payment.gateway in ("card_simple", "card_rotating", "crypto_manual"):
-            await q.answer("رسید در انتظار بررسی مدیر است", show_alert=True)
-            return
-        gateway_name, authority, amount = payment.gateway, payment.authority, int(payment.amount)
-    finally:
-        db.close()
-    gateway = get_gateway(gateway_name)
-    if not gateway or not authority:
-        await q.answer("اطلاعات پرداخت ناقص است", show_alert=True)
+    outcome = await verify_online_payment(payment_id, expected_user_id=q.from_user.id)
+    if not outcome.payment_found:
+        await q.answer("پرداخت پیدا نشد.", show_alert=True)
         return
-    verified = await gateway.verify_payment(authority, amount, order_id=str(payment_id))
-    if not verified.success:
-        await q.answer("پرداخت هنوز تایید نشده است: " + verified.message[:150], show_alert=True)
+    if outcome.settle and outcome.settle.changed:
+        await q.answer("پرداخت تأیید و ثبت شد ✅", show_alert=True)
+        await notify_settled_payment(context.bot, payment_id, outcome.settle)
+        if outcome.settle.plan_id:
+            await q.edit_message_text("✅ پرداخت تأیید شد! سرویس شما در پیام بعدی ارسال شد (یا در حال ساخت است).", reply_markup=back_kb())
         return
-    changed, user_id, plan_id = confirm_payment(payment_id, verified.ref_number or "")
-    if changed and plan_id:
-        await _deliver(context, user_id, plan_id)
-    elif changed:
-        await q.message.reply_text("پرداخت کیف پول با موفقیت ثبت شد.")
-    await q.answer("پرداخت تایید و ثبت شد ✅" if changed else "این پرداخت قبلاً پردازش شده است", show_alert=True)
+    if outcome.already_paid:
+        await q.answer("این پرداخت قبلاً ثبت شده است ✅", show_alert=True)
+        return
+    if outcome.settle and not outcome.settle.changed and outcome.settle.status in ("failed", "error"):
+        await q.answer(outcome.settle.message[:180], show_alert=True)
+        return
+    msg = outcome.verify.message if outcome.verify else "پرداخت هنوز تأیید نشده است."
+    await q.answer(msg[:190], show_alert=True)
 
 async def _deliver(context, user_id: int, plan_id: int):
     if not user_id or not plan_id: return

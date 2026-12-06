@@ -73,15 +73,31 @@ async def admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             context.user_data["review_payment_id"] = pid
             await q.edit_message_text(f"پرداخت #{p.id}\nکاربر: {p.user_id}\nمبلغ: {p.amount:,.0f}\nروش: {p.gateway}\n\nبرای تایید/رد از دکمه‌ها استفاده کنید.", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton("✅ تایید و ساخت سرویس", callback_data=f"adm:approve:{pid}"), InlineKeyboardButton("❌ رد", callback_data=f"adm:reject:{pid}")],[InlineKeyboardButton("🔙", callback_data="adm:payments")]]))
         elif data.startswith("adm:reject:"):
+            from datetime import datetime, timezone
             p = db.get(Payment, int(data.split(":")[-1]))
-            if p and p.status == "pending": p.status = "failed"; db.commit()
-            await q.edit_message_text("پرداخت رد شد.", reply_markup=back_kb("adm:payments"))
+            if p and p.status in ("pending", "awaiting_review"):
+                p.status = "failed"
+                extra = dict(p.extra or {})
+                extra["reviewed_by"] = q.from_user.id
+                extra["reviewed_at"] = datetime.now(timezone.utc).isoformat()
+                p.extra = extra
+                uid = p.user_id
+                db.commit()
+                try:
+                    await context.bot.send_message(uid, f"❌ پرداخت #{p.id} شما پس از بررسی تأیید نشد. در صورت واریز وجه، رسید را برای پشتیبانی ارسال کنید.")
+                except Exception:
+                    pass
+            await q.edit_message_text("پرداخت رد شد و به کاربر اطلاع داده شد.", reply_markup=back_kb("adm:payments"))
         elif data.startswith("adm:approve:"):
-            pid = int(data.split(":")[-1]); p = db.get(Payment, pid)
-            if not p or p.status != "pending": await q.edit_message_text("پرداخت معتبر/درانتظار نیست.", reply_markup=back_kb("adm:payments")); return
-            p.status = "paid"; p.paid_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc); extra = p.extra or {}; uid = p.user_id; plan_id = extra.get("plan_id"); db.commit()
-            context.application.create_task(_deliver(context, uid, plan_id))
-            await q.edit_message_text("پرداخت تایید شد و ساخت سرویس آغاز شد ✅", reply_markup=back_kb("adm:payments"))
+            from app.services.sales import confirm_payment
+            from app.handlers.user import notify_settled_payment
+            pid = int(data.split(":")[-1])
+            settle = confirm_payment(pid, reviewed_by=q.from_user.id)
+            if settle.changed:
+                context.application.create_task(notify_settled_payment(context.bot, pid, settle))
+                await q.edit_message_text("پرداخت تأیید شد و فرآیند تحویل آغاز شد ✅", reply_markup=back_kb("adm:payments"))
+            else:
+                await q.edit_message_text(f"تأیید انجام نشد: {settle.message}", reply_markup=back_kb("adm:payments"))
         else:
             await q.edit_message_text("این بخش هنوز آماده نشده است.", reply_markup=back_kb("adm:main"))
     finally:
