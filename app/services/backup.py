@@ -37,8 +37,15 @@ def _sqlite_path() -> Path:
     return Path(path).expanduser().resolve()
 
 
-def _backup_fernet() -> Fernet:
-    raw = os.getenv("BACKUP_PASSWORD", "").strip() or os.getenv("BACKUP_KEY", "").strip()
+def _backup_passphrase(passphrase: str | None = None) -> str:
+    """Explicit passphrase wins over environment (lets callers pin a key deterministically)."""
+    if passphrase is not None and passphrase.strip():
+        return passphrase.strip()
+    return os.getenv("BACKUP_PASSWORD", "").strip() or os.getenv("BACKUP_KEY", "").strip()
+
+
+def _backup_fernet(passphrase: str | None = None) -> Fernet:
+    raw = _backup_passphrase(passphrase)
     if raw:
         try:
             # Allow a raw 32-byte urlsafe-b64 Fernet key
@@ -94,9 +101,9 @@ def dump_sqlite_bytes(db_path: Path | None = None) -> bytes:
         src.close()
 
 
-def create_encrypted_backup(db_path: Path | None = None) -> tuple[io.BytesIO, str]:
+def create_encrypted_backup(db_path: Path | None = None, passphrase: str | None = None) -> tuple[io.BytesIO, str]:
     data = dump_sqlite_bytes(db_path)
-    token = _backup_fernet().encrypt(data)
+    token = _backup_fernet(passphrase).encrypt(data)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     buf = io.BytesIO(MAGIC + token)
     buf.seek(0)
@@ -104,9 +111,9 @@ def create_encrypted_backup(db_path: Path | None = None) -> tuple[io.BytesIO, st
     return buf, buf.name
 
 
-def write_encrypted_backup(dest_dir: Path, db_path: Path | None = None) -> Path:
+def write_encrypted_backup(dest_dir: Path, db_path: Path | None = None, passphrase: str | None = None) -> Path:
     dest_dir.mkdir(parents=True, exist_ok=True)
-    buf, filename = create_encrypted_backup(db_path)
+    buf, filename = create_encrypted_backup(db_path, passphrase)
     out = dest_dir / filename
     out.write_bytes(buf.getvalue())
     try:
@@ -116,11 +123,11 @@ def write_encrypted_backup(dest_dir: Path, db_path: Path | None = None) -> Path:
     return out
 
 
-def decrypt_backup(encrypted: bytes) -> bytes:
+def decrypt_backup(encrypted: bytes, passphrase: str | None = None) -> bytes:
     if encrypted.startswith(MAGIC):
         encrypted = encrypted[len(MAGIC):]
     try:
-        raw = _backup_fernet().decrypt(encrypted)
+        raw = _backup_fernet(passphrase).decrypt(encrypted)
     except InvalidToken as exc:
         raise ValueError("کلید رمزگشایی بکاپ نادرست است یا فایل خراب شده است.") from exc
     if not raw.startswith(SQLITE_HEADER):
@@ -128,9 +135,9 @@ def decrypt_backup(encrypted: bytes) -> bytes:
     return raw
 
 
-def restore_encrypted_backup(encrypted: bytes, target_path: Path | None = None) -> Path:
+def restore_encrypted_backup(encrypted: bytes, target_path: Path | None = None, passphrase: str | None = None) -> Path:
     """Verify integrity (PRAGMA integrity_check) before atomically replacing the DB file."""
-    raw = decrypt_backup(encrypted)
+    raw = decrypt_backup(encrypted, passphrase)
     target = (target_path or _sqlite_path()).resolve()
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=str(target.parent), delete=False, suffix=".restore.db") as tf:

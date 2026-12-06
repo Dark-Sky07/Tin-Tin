@@ -75,20 +75,21 @@ class BackupKeySourceTests(unittest.TestCase):
             c.commit()
             c.close()
 
-            with patch.dict("os.environ", {"BACKUP_PASSWORD": "passphrase-from-env"}, clear=False):
-                buf, _ = create_encrypted_backup(db)
-                blob = buf.getvalue()
-            # Decrypt works with same passphrase, fails with a different one
-            with patch.dict("os.environ", {"BACKUP_PASSWORD": "passphrase-from-env"}, clear=False):
-                self.assertTrue(decrypt_backup(blob).startswith(b"SQLite format 3"))
-            with patch.dict("os.environ", {"BACKUP_PASSWORD": "different"}, clear=False):
-                with self.assertRaises(ValueError):
-                    decrypt_backup(blob)
+            # Explicit passphrase beats any BACKUP_PASSWORD exported by the runner.
+            buf, _ = create_encrypted_backup(db, passphrase="passphrase-from-env")
+            blob = buf.getvalue()
+            self.assertTrue(decrypt_backup(blob, passphrase="passphrase-from-env").startswith(b"SQLite format 3"))
+            with self.assertRaises(ValueError):
+                decrypt_backup(blob, passphrase="different")
+
+            # Environment fallback still works when no explicit passphrase is given.
+            with patch.dict("os.environ", {"BACKUP_PASSWORD": "env-only-pass"}, clear=False):
+                buf_env, _ = create_encrypted_backup(db)
+                self.assertTrue(decrypt_backup(buf_env.getvalue()).startswith(b"SQLite format 3"))
 
             raw_key = Fernet.generate_key().decode()
-            with patch.dict("os.environ", {"BACKUP_PASSWORD": raw_key}, clear=False):
-                buf2, _ = create_encrypted_backup(db)
-                self.assertTrue(decrypt_backup(buf2.getvalue()).startswith(b"SQLite format 3"))
+            buf2, _ = create_encrypted_backup(db, passphrase=raw_key)
+            self.assertTrue(decrypt_backup(buf2.getvalue(), passphrase=raw_key).startswith(b"SQLite format 3"))
 
 
 if __name__ == "__main__":

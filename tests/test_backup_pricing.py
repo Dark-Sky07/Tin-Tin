@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+from cryptography.fernet import Fernet
 
 from app.config import settings
 from app.database import DiscountCode, Payment, Plan, SessionLocal, get_or_create_user
@@ -90,29 +91,35 @@ class BackupTests(unittest.TestCase):
             conn.commit()
             conn.close()
 
-            with patch.object(settings, "SECRET_ENCRYPTION_KEY", "backup-master-key"):
-                buf, filename = create_encrypted_backup(db_path)
-                blob = buf.getvalue()
-                self.assertTrue(blob.startswith(MAGIC))
-                self.assertNotIn(b"SQLite format 3", blob, "backup must be encrypted, not plain SQLite")
-                self.assertTrue(filename.endswith(".tntbak"))
+            # Passphrase is explicit so the test is hermetic: it must not depend on
+            # BACKUP_PASSWORD / SECRET_ENCRYPTION_KEY from the surrounding environment.
+            buf, filename = create_encrypted_backup(db_path, passphrase="unit-test-pass")
+            blob = buf.getvalue()
+            self.assertTrue(blob.startswith(MAGIC))
+            self.assertNotIn(b"SQLite format 3", blob, "backup must be encrypted, not plain SQLite")
+            self.assertTrue(filename.endswith(".tntbak"))
 
-                target = Path(tmp) / "restored.db"
-                restore_encrypted_backup(blob, target)
-                c2 = sqlite3.connect(target)
-                self.assertEqual(c2.execute("SELECT v FROM t").fetchone()[0], "hello")
-                self.assertEqual(c2.execute("PRAGMA integrity_check").fetchone()[0], "ok")
-                c2.close()
+            target = Path(tmp) / "restored.db"
+            restore_encrypted_backup(blob, target, passphrase="unit-test-pass")
+            c2 = sqlite3.connect(target)
+            self.assertEqual(c2.execute("SELECT v FROM t").fetchone()[0], "hello")
+            self.assertEqual(c2.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+            c2.close()
 
-                # Tampering must fail authentication
-                bad = bytearray(blob)
-                bad[-5] ^= 0x01
-                with self.assertRaises(ValueError):
-                    decrypt_backup(bytes(bad))
+            # Tampering must fail authentication
+            bad = bytearray(blob)
+            bad[-5] ^= 0x01
+            with self.assertRaises(ValueError):
+                decrypt_backup(bytes(bad), passphrase="unit-test-pass")
 
-            with patch.object(settings, "SECRET_ENCRYPTION_KEY", "wrong-key"):
-                with self.assertRaises(ValueError):
-                    decrypt_backup(blob)
+            # A different key can never decrypt
+            with self.assertRaises(ValueError):
+                decrypt_backup(blob, passphrase="wrong-key")
+
+            # Fernet-key form works too (32-byte urlsafe b64)
+            raw_key = Fernet.generate_key().decode()
+            buf2, _ = create_encrypted_backup(db_path, passphrase=raw_key)
+            self.assertTrue(decrypt_backup(buf2.getvalue(), passphrase=raw_key).startswith(b"SQLite format 3"))
 
 
 if __name__ == "__main__":
