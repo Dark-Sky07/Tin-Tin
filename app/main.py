@@ -88,7 +88,7 @@ def build_application() -> Application:
     )
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("cancel", cancel_command))
-    for command in ("adminhelp", "addplan", "addpanel", "mapplan", "addcard", "testpanel", "setgateway"):
+    for command in ("adminhelp", "diagnose", "health", "addplan", "addpanel", "mapplan", "addcard", "testpanel", "setgateway"):
         app.add_handler(CommandHandler(command, admin_command))
     app.add_handler(CallbackQueryHandler(admin_callback, pattern=r"^adm:"))
     app.add_handler(CallbackQueryHandler(menu_callback))

@@ -159,6 +159,7 @@ def admin_kb(edition: str = "FREE", pending_receipts: int = 0, open_tickets: int
             InlineKeyboardButton("🔑 لایسنس", callback_data="adm:license"),
             InlineKeyboardButton("⚙️ تنظیمات", callback_data="adm:settings"),
         ],
+        [InlineKeyboardButton("🩺 سلامت و عیب‌یابی سیستم", callback_data="adm:health")],
         [InlineKeyboardButton("🔙 منوی اصلی", callback_data="menu:main")],
     ])
 

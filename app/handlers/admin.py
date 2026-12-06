@@ -103,7 +103,7 @@ async def admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     data = q.data or ""
     admin_id = q.from_user.id
     if data in ("adm:main", "adm:stats", "adm:plans", "adm:panels", "adm:gateways", "adm:discounts",
-                "adm:tickets", "adm:license", "adm:settings", "adm:orders", "adm:payments", "adm:cards") or data.startswith("adm:users"):
+                "adm:tickets", "adm:license", "adm:settings", "adm:orders", "adm:payments", "adm:cards", "adm:health") or data.startswith("adm:users"):
         clear_admin_state(context)
 
     try:
@@ -462,6 +462,14 @@ async def admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         elif data == "adm:license:off":
             deactivate_license()
             await _edit(q, "لایسنس غیرفعال شد؛ ربات به نسخهٔ FREE بازگشت.", reply_markup=back_kb("adm:main"))
+        elif data in ("adm:health", "adm:health:refresh"):
+            from app.services.health import build_report
+            report = await asyncio.to_thread(build_report)
+            kb = InlineKeyboardMarkup([
+                [InlineKeyboardButton("🔄 اجرای مجدد بررسی", callback_data="adm:health:refresh")],
+                [InlineKeyboardButton("🔙 بازگشت", callback_data="adm:main")],
+            ])
+            await _edit(q, report.render()[:4000], reply_markup=kb)
         elif data == "adm:settings":
             await _show_settings(q)
         elif data.startswith("adm:settoggle:"):
@@ -1068,6 +1076,11 @@ async def admin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             return
     try:
+        if command in ("/diagnose", "/health"):
+            from app.services.health import build_report
+            report = await asyncio.to_thread(build_report)
+            await update.message.reply_text(report.render()[:4000], parse_mode="HTML")
+            return
         if command == "/adminhelp":
             await update.message.reply_text(
                 "دستورهای مدیریت (یا از منوی «پنل مدیریت» استفاده کنید):\n"
@@ -1076,6 +1089,7 @@ async def admin_command(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 "/mapplan شناسه_پلن|شناسه_پنل|inboundها_با_کاما_یا_-\n"
                 "/addcard شماره|نام_دارنده|بانک\n"
                 "/testpanel شناسه_پنل\n"
+                "/diagnose — بررسی سلامت کل سیستم\n"
                 "/setgateway setting_key|value"
             )
             return
