@@ -1,0 +1,119 @@
+import sqlite3
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from app.config import settings
+from app.database import DiscountCode, Payment, Plan, SessionLocal, get_or_create_user
+from app.services.backup import MAGIC, create_encrypted_backup, decrypt_backup, restore_encrypted_backup
+from app.services.sales import confirm_payment, create_pending_payment, quote_price
+from app.utils.texts import delivery_text, plan_card
+from tests.helpers import license_env, temp_db
+
+
+class PricingTests(unittest.TestCase):
+    def setUp(self):
+        self._db = temp_db()
+        self._db.__enter__()
+        self._lic = license_env(vip=True)
+        self._lic.__enter__()
+        get_or_create_user(3001, "p1", "P1")
+        db = SessionLocal()
+        try:
+            db.add(Plan(name="A&B <Pro>", price=200_000, discount_percent=10, days=30, traffic_gb=10, is_active=True))
+            db.add(DiscountCode(code="VIP20", percent=20, max_uses=5, used_count=0, is_active=True))
+            db.add(DiscountCode(code="OLD10", percent=10, expire_at=datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(days=1)))
+            db.add(DiscountCode(code="FULL50", percent=50, max_uses=1, used_count=1))
+            db.commit()
+            self.plan_id = db.query(Plan).first().id
+        finally:
+            db.close()
+
+    def tearDown(self):
+        self._lic.__exit__(None, None, None)
+        self._db.__exit__(None, None, None)
+
+    def test_plan_and_code_discounts_stack(self):
+        q = quote_price(self.plan_id, 3001, "vip20")
+        self.assertEqual(q.error, "")
+        self.assertEqual(q.base_price, 200_000)
+        self.assertEqual(q.final_price, 144_000)  # 200k -> 10% = 180k -> 20% = 144k
+
+    def test_invalid_expired_and_exhausted_codes(self):
+        self.assertTrue(quote_price(self.plan_id, 3001, "OLD10").error)
+        self.assertTrue(quote_price(self.plan_id, 3001, "FULL50").error)
+        self.assertTrue(quote_price(self.plan_id, 3001, "NOPE").error)
+
+    def test_code_single_use_per_user_enforced(self):
+        q = quote_price(self.plan_id, 3001, "VIP20")
+        pid = create_pending_payment(3001, "zarinpal", q.final_price, {"plan_id": self.plan_id, "discount_code_id": q.code_id})
+        self.assertTrue(confirm_payment(pid, ref_number="r-1").changed)
+        q2 = quote_price(self.plan_id, 3001, "VIP20")
+        self.assertTrue(q2.error)
+        # Code usage count incremented exactly once
+        db = SessionLocal()
+        try:
+            dc = db.query(DiscountCode).filter(DiscountCode.code == "VIP20").one()
+            self.assertEqual(dc.used_count, 1)
+        finally:
+            db.close()
+
+    def test_discount_disabled_in_free_edition(self):
+        self._lic.__exit__(None, None, None)
+        self._lic = license_env(vip=False)
+        self._lic.__enter__()
+        q = quote_price(self.plan_id, 3001, "VIP20")
+        self.assertIn("VIP", q.error)
+
+    def test_html_escaping_in_texts(self):
+        card = plan_card(SimpleNamespace(name="A&B <Pro>", traffic_gb=10, days=30, price=1000, discount_percent=0))
+        self.assertIn("A&amp;B &lt;Pro&gt;", card)
+        txt = delivery_text(SimpleNamespace(
+            plan_name="X<Y>", panel_username="u_1", traffic_gb=10, expire_at=None,
+            subscription_url="https://x.test/sub/1?a=1&b=2",
+            config_links=["vless://x@h:443?a=1&b=2#tag"],
+        ))
+        self.assertIn("https://x.test/sub/1?a=1&amp;b=2", txt)
+        self.assertIn("X&lt;Y&gt;", txt)
+
+
+class BackupTests(unittest.TestCase):
+    def test_encrypted_backup_roundtrip_and_tamper_detection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "src.db"
+            conn = sqlite3.connect(db_path)
+            conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)")
+            conn.execute("INSERT INTO t (v) VALUES ('hello')")
+            conn.commit()
+            conn.close()
+
+            with patch.object(settings, "SECRET_ENCRYPTION_KEY", "backup-master-key"):
+                buf, filename = create_encrypted_backup(db_path)
+                blob = buf.getvalue()
+                self.assertTrue(blob.startswith(MAGIC))
+                self.assertNotIn(b"SQLite format 3", blob, "backup must be encrypted, not plain SQLite")
+                self.assertTrue(filename.endswith(".tntbak"))
+
+                target = Path(tmp) / "restored.db"
+                restore_encrypted_backup(blob, target)
+                c2 = sqlite3.connect(target)
+                self.assertEqual(c2.execute("SELECT v FROM t").fetchone()[0], "hello")
+                self.assertEqual(c2.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+                c2.close()
+
+                # Tampering must fail authentication
+                bad = bytearray(blob)
+                bad[-5] ^= 0x01
+                with self.assertRaises(ValueError):
+                    decrypt_backup(bytes(bad))
+
+            with patch.object(settings, "SECRET_ENCRYPTION_KEY", "wrong-key"):
+                with self.assertRaises(ValueError):
+                    decrypt_backup(blob)
+
+
+if __name__ == "__main__":
+    unittest.main()

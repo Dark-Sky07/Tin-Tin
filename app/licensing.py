@@ -356,6 +356,43 @@ def is_vip() -> bool:
     return get_edition() == Edition.VIP
 
 
+def refresh_license_cache() -> bool:
+    """Re-validate cached license with network if server mode is configured.
+
+    Returns True when VIP is active after refresh. Called by the background scheduler.
+    """
+    db = SessionLocal()
+    try:
+        lic = db.query(License).filter(License.is_active.is_(True)).order_by(License.id.desc()).first()
+        if not lic:
+            return False
+        key = (lic.key or "").strip()
+        if not key or key == "__env__":
+            key = (settings.LICENSE_KEY or "").strip()
+        if not key:
+            return False
+        db.expunge(lic)
+    finally:
+        db.close()
+    if settings.LICENSE_SERVER_URL:
+        # _evaluate_license refreshes from server when cache_until has passed;
+        # force re-check by clearing cache_until first.
+        db = SessionLocal()
+        try:
+            lic = db.query(License).filter(License.is_active.is_(True)).order_by(License.id.desc()).first()
+            if lic:
+                lic.cache_until = _utcnow().replace(tzinfo=None) - timedelta(seconds=1)
+                db.commit()
+                db.expunge(lic)
+            else:
+                return False
+        finally:
+            db.close()
+        edition, _, _ = _evaluate_license(lic, allow_network=True)
+        return edition == Edition.VIP
+    return get_edition() == Edition.VIP
+
+
 def _active_claims() -> dict[str, Any] | None:
     db = SessionLocal()
     try:

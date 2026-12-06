@@ -30,6 +30,8 @@ class PanelManager:
     @staticmethod
     def get_panels_for_plan(plan_id: int) -> list[Panel]:
         """Get active panels mapped to a plan, ordered by priority."""
+        from app.licensing import Edition, get_edition
+        is_vip = get_edition() == Edition.VIP  # read license before opening DB session
         db = SessionLocal()
         try:
             plan = db.get(Plan, plan_id)
@@ -55,8 +57,7 @@ class PanelManager:
                     .all()
                 )
             # FREE edition can use only one active panel; VIP enables failover/multi-panel.
-            from app.licensing import get_edition, Edition
-            if get_edition() != Edition.VIP:
+            if not is_vip:
                 panels = panels[:1]
             # Detach to avoid session issues
             db.expunge_all()

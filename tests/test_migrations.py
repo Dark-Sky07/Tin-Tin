@@ -24,10 +24,14 @@ class MigrationTests(unittest.TestCase):
             lic_cols = {c["name"] for c in insp.get_columns("licenses")}
             self.assertTrue({"key_hash", "payload", "verified_at", "cache_until"}.issubset(lic_cols))
             pay_cols = {c["name"] for c in insp.get_columns("payments")}
-            self.assertIn("provider_ref", pay_cols)
+            self.assertTrue({"provider_ref", "receipt_file_id", "receipt_unique_id", "receipt_hash", "reviewed_by", "reject_reason"}.issubset(pay_cols))
+            self.assertIn("orders", insp.get_table_names())
+            self.assertIn("ticket_messages", insp.get_table_names())
+            cfg_cols = {c["name"] for c in insp.get_columns("user_configs")}
+            self.assertTrue({"used_gb", "last_synced", "auto_renew"}.issubset(cfg_cols))
             with engine.connect() as conn:
                 ver = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-                self.assertEqual(ver, "0003_provider_ref")
+                self.assertEqual(ver, "0004_orders")
         finally:
             engine.dispose()
 
@@ -52,7 +56,7 @@ class MigrationTests(unittest.TestCase):
                 run_migrations(engine)
                 with engine.connect() as conn:
                     ver = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-                    self.assertEqual(ver, "0003_provider_ref")
+                    self.assertEqual(ver, "0004_orders")
                     pwd, tok = conn.execute(text("SELECT password, api_token FROM panels")).one()
                     self.assertTrue(pwd.startswith("ENC::"))
                     self.assertTrue(tok.startswith("ENC::"))

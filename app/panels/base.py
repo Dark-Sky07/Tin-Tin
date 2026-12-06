@@ -63,6 +63,7 @@ class PanelAdapter(ABC):
         days: Optional[int] = None,
         status: Optional[str] = None,
         extend_days: Optional[int] = None,
+        expire_ts: Optional[int] = None,
     ) -> PanelResult:
         """Update user (traffic, expiry, status)."""
 

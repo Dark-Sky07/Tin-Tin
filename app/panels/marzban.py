@@ -176,6 +176,7 @@ class MarzbanAdapter(PanelAdapter):
         days: Optional[int] = None,
         status: Optional[str] = None,
         extend_days: Optional[int] = None,
+        expire_ts: Optional[int] = None,
     ) -> PanelResult:
         try:
             # Need current user to preserve fields
@@ -188,10 +189,12 @@ class MarzbanAdapter(PanelAdapter):
                 payload["data_limit"] = int(traffic_gb * 1024 * 1024 * 1024) if traffic_gb > 0 else 0
             if status:
                 payload["status"] = status
-            if days is not None:
+            if expire_ts is not None:
+                payload["expire"] = int(expire_ts) if expire_ts > 0 else None
+            elif days is not None:
                 payload["expire"] = int(time.time() + days * 86400) if days > 0 else None
-            if extend_days:
-                base = cur.user.expire_at or int(time.time())
+            elif extend_days:
+                base = max(cur.user.expire_at or 0, int(time.time()))
                 payload["expire"] = base + extend_days * 86400
 
             if not payload:

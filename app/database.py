@@ -138,6 +138,9 @@ class UserConfig(Base):
     created_at = Column(DateTime, default=_utcnow)
     last_renewed = Column(DateTime, nullable=True)
     notified_expiry = Column(Boolean, default=False)
+    used_gb = Column(Float, default=0.0)
+    last_synced = Column(DateTime, nullable=True)
+    auto_renew = Column(Boolean, default=False)
 
     user = relationship("User", back_populates="configs")
     panel = relationship("Panel", back_populates="configs")
@@ -169,12 +172,57 @@ class Payment(Base):
     track_id = Column(String(256), nullable=True)
     provider_ref = Column(String(160), nullable=True, index=True)  # unique verified provider tx ref
     receipt_url = Column(Text, nullable=True)
+    receipt_file_id = Column(String(256), nullable=True)
+    receipt_unique_id = Column(String(128), nullable=True, index=True)  # Telegram file_unique_id (catches forwards)
+    receipt_type = Column(String(32), nullable=True)  # photo / document / text
+    receipt_note = Column(Text, nullable=True)
+    receipt_hash = Column(String(128), nullable=True, index=True)  # normalized txid / bank ref hash
+    submitted_at = Column(DateTime, nullable=True)
+    reviewed_by = Column(Integer, nullable=True)
+    reviewed_at = Column(DateTime, nullable=True)
+    reject_reason = Column(Text, nullable=True)
     card_number = Column(String(32), nullable=True)
     extra = Column(JSON, nullable=True)
     created_at = Column(DateTime, default=_utcnow)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
     paid_at = Column(DateTime, nullable=True)
 
     user = relationship("User", back_populates="payments")
+    order = relationship("Order", back_populates="payment", uselist=False, cascade="all, delete-orphan")
+
+
+class Order(Base):
+    """Order state machine bridging settled Payment -> Panel account -> UserConfig.
+
+    States:
+      pending_payment       -> created at checkout, awaiting settlement
+      provisioning          -> payment settled, external panel call in flight
+      provisioned_unsynced  -> panel account exists (snapshot saved), DB UserConfig sync pending
+      active                -> UserConfig persisted
+      failed                -> provisioning failed on all panels
+      refunded              -> compensated to user wallet (exactly once)
+    """
+    __tablename__ = "orders"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    payment_id = Column(Integer, ForeignKey("payments.id"), unique=True, nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.telegram_id"), nullable=False, index=True)
+    plan_id = Column(Integer, ForeignKey("plans.id"), nullable=True)
+    renew_config_id = Column(Integer, ForeignKey("user_configs.id"), nullable=True)
+    panel_id = Column(Integer, ForeignKey("panels.id"), nullable=True)
+    panel_username = Column(String(128), nullable=True)
+    idempotency_key = Column(String(128), unique=True, nullable=False)
+    status = Column(String(32), default="pending_payment", nullable=False, index=True)
+    attempts = Column(Integer, default=0, nullable=False)
+    last_error = Column(Text, nullable=True)
+    panel_snapshot = Column(JSON, nullable=True)
+    config_id = Column(Integer, ForeignKey("user_configs.id"), nullable=True)
+    delivered = Column(Boolean, default=False, nullable=False)
+    created_at = Column(DateTime, default=_utcnow)
+    updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+    payment = relationship("Payment", back_populates="order")
+    config = relationship("UserConfig", foreign_keys=[config_id])
 
 
 class Card(Base):
@@ -221,6 +269,21 @@ class Ticket(Base):
     admin_reply = Column(Text, nullable=True)
     created_at = Column(DateTime, default=_utcnow)
     updated_at = Column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+
+class TicketMessage(Base):
+    __tablename__ = "ticket_messages"
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    ticket_id = Column(Integer, ForeignKey("tickets.id"), nullable=False, index=True)
+    sender_id = Column(Integer, nullable=False)
+    is_admin = Column(Boolean, default=False, nullable=False)
+    body = Column(Text, nullable=False)
+    file_id = Column(String(256), nullable=True)
+    file_type = Column(String(32), nullable=True)
+    created_at = Column(DateTime, default=_utcnow)
+
+    ticket = relationship("Ticket", backref="messages")
 
 
 class License(Base):

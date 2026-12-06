@@ -72,7 +72,9 @@ class SettlementTests(unittest.IsolatedAsyncioTestCase):
             db = SessionLocal()
             try:
                 self.assertEqual(db.query(User).filter(User.telegram_id == 1001).one().balance, 50_000)
-                self.assertEqual(db.get(Payment, pid).extra["reviewed_by"], 999)
+                row = db.get(Payment, pid)
+                self.assertEqual(row.reviewed_by, 999)
+                self.assertIsNotNone(row.reviewed_at)
             finally:
                 db.close()
 

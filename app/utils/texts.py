@@ -1,7 +1,18 @@
 """
 TinTin VPN Bot - Persian Texts (UI Strings)
 """
+import html
+import re
+
 from app.database import get_setting
+
+
+def esc(value) -> str:
+    return html.escape(str(value if value is not None else ""), quote=False)
+
+
+def strip_html(text: str) -> str:
+    return html.unescape(re.sub(r"<[^>]+>", "", text or ""))
 
 
 def welcome_text() -> str:
@@ -45,7 +56,7 @@ def plan_card(plan) -> str:
     if getattr(plan, "discount_percent", 0):
         discount = f"\n🎁 تخفیف: {plan.discount_percent:g}%"
     return (
-        f"📦 <b>{plan.name}</b>\n"
+        f"📦 <b>{esc(plan.name)}</b>\n"
         f"📶 حجم: {format_traffic(plan.traffic_gb)}\n"
         f"⏳ مدت: {format_days(plan.days)}\n"
         f"💰 قیمت: {format_toman(plan.price)}{discount}"
@@ -53,21 +64,22 @@ def plan_card(plan) -> str:
 
 
 def delivery_text(config) -> str:
-    """Text sent to user after successful purchase."""
+    """Text sent to user after successful purchase (all dynamic values HTML-escaped)."""
     lines = [
         "🎉 <b>سرویس شما با موفقیت ساخته شد!</b>",
         "",
-        f"📦 پلن: <b>{config.plan_name or 'سرویس'}</b>",
+        f"📦 پلن: <b>{esc(config.plan_name or 'سرویس')}</b>",
+        f"👤 نام کاربری: <code>{esc(config.panel_username)}</code>",
         f"📶 حجم: {format_traffic(config.traffic_gb)}",
-        f"⏳ انقضا: {config.expire_at.strftime('%Y-%m-%d') if config.expire_at else 'نامحدود'}",
+        f"⏳ انقضا: {config.expire_at.strftime('%Y-%m-%d %H:%M') if config.expire_at else 'نامحدود'}",
         "",
     ]
     if config.subscription_url:
-        lines += ["🔗 <b>لینک سابسکریپشن:</b>", f"<code>{config.subscription_url}</code>", ""]
+        lines += ["🔗 <b>لینک سابسکریپشن:</b>", f"<code>{esc(config.subscription_url)}</code>", ""]
     if config.config_links:
         lines.append("📋 <b>لینک‌های اتصال:</b>")
         for link in config.config_links[:5]:
-            lines.append(f"<code>{link}</code>")
+            lines.append(f"<code>{esc(link)}</code>")
         lines.append("")
     lines += [
         "📱 لینک سابسکریپشن را در اپلیکیشن (Hiddify / v2rayNG / Streisand) وارد کنید.",

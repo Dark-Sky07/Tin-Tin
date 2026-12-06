@@ -243,6 +243,7 @@ class XuiAdapter(PanelAdapter):
         days: Optional[int] = None,
         status: Optional[str] = None,
         extend_days: Optional[int] = None,
+        expire_ts: Optional[int] = None,
     ) -> PanelResult:
         try:
             cur = await self.get_user(username)
@@ -251,10 +252,13 @@ class XuiAdapter(PanelAdapter):
                 payload["totalGB"] = int(traffic_gb * 1024 * 1024 * 1024) if traffic_gb > 0 else 0
             if status:
                 payload["enable"] = (status == "active")
-            if days is not None:
+            if expire_ts is not None:
+                payload["expiryTime"] = int(expire_ts * 1000) if expire_ts > 0 else 0
+            elif days is not None:
                 payload["expiryTime"] = int((time.time() + days * 86400) * 1000) if days > 0 else 0
-            if extend_days and cur.success and cur.user and cur.user.expire_at:
-                payload["expiryTime"] = int((cur.user.expire_at + extend_days * 86400) * 1000)
+            elif extend_days and cur.success and cur.user:
+                base = max(cur.user.expire_at or 0, int(time.time()))
+                payload["expiryTime"] = int((base + extend_days * 86400) * 1000)
 
             if not payload:
                 return PanelResult(success=True, message="تغییری اعمال نشد", user=cur.user)
