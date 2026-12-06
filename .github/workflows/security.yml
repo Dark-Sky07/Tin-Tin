@@ -1,8 +1,7 @@
 name: Security
 
 on:
-  push:
-    branches: [main]
+  push:            # every branch: security must not wait for a merge to surface a leak
   pull_request:
     branches: [main]
   schedule:
