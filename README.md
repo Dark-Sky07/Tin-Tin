@@ -157,7 +157,7 @@ python -c "from app.services.backup import write_encrypted_backup; from pathlib 
 
 ```bash
 python -m compileall -q app alembic tests
-python -m unittest discover -s tests -t .     # 105 تست
+python -m unittest discover -s tests -t .     # 110 تست
 python -m alembic current                      # نشان‌دهندهٔ 0004_orders
 ```
 
