@@ -99,6 +99,14 @@ async def framable(request: web.Request, handler):
     return response
 
 
+class HttpsAwareRequest(web.Request):
+    """Report the connection as secure: the preview proxy already terminated TLS."""
+
+    @property
+    def secure(self) -> bool:  # type: ignore[override]
+        return True
+
+
 def build_app() -> web.Application:
     app = web.Application(middlewares=[framable])
     web_admin.register(app)
@@ -118,6 +126,7 @@ def main() -> None:
     source = "overridden by DEMO_PASSWORD" if "DEMO_PASSWORD" in os.environ else "default (see docs/INSTALL.md)"
     print(f"DEMO READY  user={USERNAME}  password={source}  ->  http://0.0.0.0:{port}/", flush=True)
     web.run_app(build_app(), host="0.0.0.0", port=port, access_log=None,
+                handle_signals=True, request_class=HttpsAwareRequest,
                 print=lambda *a, **k: None)
 
 

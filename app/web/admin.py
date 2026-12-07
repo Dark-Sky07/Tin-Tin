@@ -80,7 +80,8 @@ async def auth_middleware(request: web.Request, handler):
         if not auth.panel_enabled():
             raise web.HTTPForbidden(text="پنل وب غیرفعال است. از کنسول تلگرام: تنظیمات ← پنل وب",
                                     content_type="text/html")
-        raise web.HTTPFound("/admin/setup")
+        if path != "/admin/setup":
+            raise web.HTTPFound("/admin/setup")
 
     session = auth.read_session(request.cookies.get(auth.COOKIE_NAME), password_hash)
     if session is None:
@@ -108,6 +109,36 @@ async def auth_middleware(request: web.Request, handler):
 
 def _response(code: int, msg: str) -> web.Response:
     return web.Response(text=error_page(code, msg), content_type="text/html", status=code)
+
+
+def _request_is_secure(request: web.Request) -> bool:
+    """Trust the proxy's X-Forwarded-Proto: TLS usually terminates in front of us."""
+    if request.secure:
+        return True
+    forwarded = (request.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+    if forwarded:
+        return forwarded == "https"
+    return False
+
+
+def _cookie_samesite() -> str:
+    """Cross-site frames need SameSite=None; plain hosting keeps the stricter Lax."""
+    return "None" if settings.WEB_PANEL_EMBEDDABLE else "Lax"
+
+
+def _set_session_cookie(response: web.Response, request: web.Request, token: str) -> None:
+    # SameSite=None is only honoured together with Secure, so an embedded panel must be
+    # served over HTTPS (a reverse proxy setting X-Forwarded-Proto, or PUBLIC_BASE_URL).
+    same_site = _cookie_samesite()
+    secure = _request_is_secure(request) or same_site == "None"
+    response.set_cookie(auth.COOKIE_NAME, token, max_age=auth.SESSION_TTL, httponly=True,
+                        samesite=same_site, secure=secure, path="/admin")
+
+
+def _clear_session_cookie(response: web.Response, request: web.Request) -> None:
+    response.del_cookie(auth.COOKIE_NAME, path="/admin",
+                        samesite=_cookie_samesite(),
+                        secure=_request_is_secure(request) or _cookie_samesite() == "None")
 
 
 def _frame_headers() -> dict[str, str]:
@@ -172,8 +203,7 @@ async def login_post(request: web.Request) -> web.Response:
     auth.clear_login_failures()
     token, session = auth.issue_session(stored_user, password_hash)
     resp = web.HTTPFound("/admin")
-    resp.set_cookie(auth.COOKIE_NAME, token, max_age=auth.SESSION_TTL, httponly=True,
-                    samesite="Lax", secure=request.secure, path="/admin")
+    _set_session_cookie(resp, request, token)
     log.info("Web panel: login from %s", request.remote)
     raise resp
 
@@ -208,15 +238,14 @@ async def setup_post(request: web.Request) -> web.Response:
     username, password_hash = auth.load_credentials()
     token, _ = auth.issue_session(username, password_hash)
     resp = web.HTTPFound("/admin")
-    resp.set_cookie(auth.COOKIE_NAME, token, max_age=auth.SESSION_TTL, httponly=True,
-                    samesite="Lax", secure=request.secure, path="/admin")
+    _set_session_cookie(resp, request, token)
     log.info("Web panel: created admin user %r", username)
     raise resp
 
 
 async def logout(request: web.Request) -> web.Response:
     resp = web.HTTPFound("/admin/login?info=" + quote("از حساب خارج شدید."))
-    resp.del_cookie(auth.COOKIE_NAME, path="/admin")
+    _clear_session_cookie(resp, request)
     raise resp
 
 
@@ -893,7 +922,7 @@ async def settings_panel(request: web.Request) -> web.Response:
     auth.set_panel_enabled(mode == "on")
     if mode != "on":
         resp = web.HTTPFound("/admin/login?info=" + quote("پنل وب خاموش شد."))
-        resp.del_cookie(auth.COOKIE_NAME, path="/admin")
+        _clear_session_cookie(resp, request)
         raise resp
     return _redirect("/admin/settings", "ok", "پنل وب روشن است.")
 
@@ -912,7 +941,7 @@ async def settings_password(request: web.Request) -> web.Response:
         return _redirect("/admin/settings", "err", str(exc))
     log.info("Web panel: password changed for %r (all sessions revoked)", session.username)
     resp = web.HTTPFound("/admin/login?info=" + quote("رمز تغییر کرد؛ دوباره وارد شوید."))
-    resp.del_cookie(auth.COOKIE_NAME, path="/admin")
+    _clear_session_cookie(resp, request)
     raise resp
 
 
