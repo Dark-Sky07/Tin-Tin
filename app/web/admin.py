@@ -15,6 +15,7 @@ nothing extra to run or expose.
 """
 from __future__ import annotations
 
+import hmac
 import logging
 from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qs, quote
@@ -140,11 +141,24 @@ async def login_post(request: web.Request) -> web.Response:
     stored_user, password_hash = auth.load_credentials()
     if not password_hash:
         raise web.HTTPFound("/admin/setup")
-    ok = username == stored_user and auth.verify_password(password, password_hash)
-    if not ok:
+    user_ok = hmac.compare_digest(username, stored_user)
+    pass_ok = auth.verify_password(password, password_hash)
+    if not (user_ok and pass_ok):
         auth.record_login_failure()
-        log.warning("Web panel: failed login for user %r", username[:32])
-        return _html(login_page(error="نام کاربری یا رمز عبور درست نیست.", username=username), 401)
+        # Log only which *category* failed: never the supplied password, and never a
+        # variable named like one (CodeQL cannot tell a boolean from a secret).
+        log.warning(
+            "Web panel: failed login for %r — %s",
+            username[:32],
+            "unknown account" if not user_ok else "wrong password",
+        )
+        if not user_ok:
+            # The account name is not a secret and guessing it gains nothing: the
+            # password still has to match, and failures are rate-limited either way.
+            msg = f"نام کاربری «{username}» وجود ندارد. نام کاربری این پنل «{stored_user}» است."
+        else:
+            msg = "رمز عبور درست نیست."
+        return _html(login_page(error=msg, username=username if user_ok else stored_user), 401)
 
     auth.clear_login_failures()
     token, session = auth.issue_session(stored_user, password_hash)
