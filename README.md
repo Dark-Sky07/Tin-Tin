@@ -22,7 +22,7 @@
   <a href="https://github.com/Dark-Sky07/Tin-Tin/actions/workflows/ci.yml"><img alt="ci" src="https://img.shields.io/github/actions/workflow/status/Dark-Sky07/Tin-Tin/ci.yml?branch=main&style=for-the-badge&label=tests&color=brightgreen"></a>
   <a href="https://github.com/Dark-Sky07/Tin-Tin/actions/workflows/security.yml"><img alt="security" src="https://img.shields.io/github/actions/workflow/status/Dark-Sky07/Tin-Tin/security.yml?branch=main&style=for-the-badge&label=security&color=blue"></a>
   <img alt="python" src="https://img.shields.io/badge/python-3.11%20%7C%203.12-3776AB?style=for-the-badge&logo=python&logoColor=white">
-  <img alt="tests" src="https://img.shields.io/badge/tests-175%20passing-brightgreen?style=for-the-badge">
+  <img alt="tests" src="https://img.shields.io/badge/tests-177%20passing-brightgreen?style=for-the-badge">
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-proprietary-red?style=for-the-badge"></a>
 </p>
 
@@ -225,7 +225,7 @@ journalctl -u tintin-bot -f
 | پایگاه داده | `DATABASE_URL`, `AUTO_MIGRATE` |
 | امنیت | `SECRET_ENCRYPTION_KEY`, `SECRETS_DIR`, `BACKUP_PASSWORD` / `BACKUP_KEY` |
 | لایسنس | `LICENSE_KEY`, `LICENSE_PUBLIC_KEY`, `LICENSE_SERVER_URL`, `LICENSE_CACHE_TTL`, `LICENSE_OFFLINE_GRACE` |
-| Callback / پنل وب | `PUBLIC_BASE_URL`, `CALLBACK_ENABLED`, `CALLBACK_HOST`, `CALLBACK_PORT` — پنل روی همان پورت: `/admin` |
+| Callback / پنل وب | `PUBLIC_BASE_URL`, `CALLBACK_ENABLED`, `CALLBACK_HOST`, `CALLBACK_PORT`, `WEB_PANEL_EMBEDDABLE` — پنل روی همان پورت: `/admin` |
 | درگاه‌ها | `ZARINPAL_MERCHANT_ID`, `PAYIR_API_KEY`, `NEXTPAY_API_KEY`, `IDPAY_API_KEY`, `ZIBAL_API_KEY`, `PAYPING_API_KEY`, `NOWPAYMENTS_API_KEY`, `PLISIO_API_KEY`, `USDT_TRC20`, `USDT_RATE` |
 | زمان‌بندی | `RECONCILE_MINUTES`, `EXPIRY_CHECK_MINUTES`, `PAYMENT_TIMEOUT`, `PANEL_TIMEOUT` |
 
@@ -338,6 +338,7 @@ flowchart LR
 | **ابطال نشست** | تغییر رمز، همهٔ سشن‌های قبلی را باطل می‌کند (امضا به هش رمز گره خورده است) |
 | **پنل خاموش = نامرئی** | وقتی خاموش است مسیرهای `/admin` حتی ثبت نمی‌شوند → `404` |
 | **هدرها** | `Cache-Control: no-store`، `X-Frame-Options: DENY`، `Referrer-Policy: no-referrer`، `noindex` |
+| **جاسازی در iframe** | پیش‌فرض مسدود (ضد clickjacking)؛ برای داشبورد پشت پروکسی یا دمو، `WEB_PANEL_EMBEDDABLE=1` |
 | **بدون افشای راز** | اعتبارنامهٔ پنل‌ها ماسک می‌شود، کلید درگاه‌ها فقط «تنظیم شده / خالی» — تست خودکار تضمین می‌کند |
 
 ### صفحه‌ها
@@ -436,7 +437,7 @@ python -m app.tools.doctor --json   # خروجی ماشین‌خوان برای 
 ```bash
 python -m compileall -q app alembic tests
 python -m pyflakes app
-python -m unittest discover -s tests -t .     # 175 تست
+python -m unittest discover -s tests -t .     # 177 تست
 python -m alembic current                     # انتظار: 0004_orders
 ```
 

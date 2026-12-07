@@ -110,10 +110,19 @@ def _response(code: int, msg: str) -> web.Response:
     return web.Response(text=error_page(code, msg), content_type="text/html", status=code)
 
 
+def _frame_headers() -> dict[str, str]:
+    """Clickjacking protection: DENY unless the operator explicitly opts out."""
+    if settings.WEB_PANEL_EMBEDDABLE:
+        # No X-Frame-Options at all, plus a CSP frame-ancestors wildcard so both
+        # classic and CSP-aware browsers accept the embed.
+        return {"Content-Security-Policy": "frame-ancestors *"}
+    return {"X-Frame-Options": "DENY"}
+
+
 def _html(text: str, status: int = 200) -> web.Response:
     return web.Response(text=text, content_type="text/html", status=status,
-                        headers={"Cache-Control": "no-store", "X-Frame-Options": "DENY",
-                                 "Referrer-Policy": "no-referrer"})
+                        headers={"Cache-Control": "no-store",
+                                 "Referrer-Policy": "no-referrer", **_frame_headers()})
 
 
 def _q(request: web.Request) -> dict[str, str]:

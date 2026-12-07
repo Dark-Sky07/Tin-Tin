@@ -226,6 +226,27 @@ class PanelHTTPTests(unittest.TestCase):
             self.assertIn(resp.status, (302, 404))
         self.loop.run_until_complete(scenario())
 
+
+    def test_clickjacking_protection_is_on_by_default(self):
+        async def scenario():
+            await self._start()
+            resp = await self.client.get("/admin/login")
+            self.assertEqual(resp.headers.get("X-Frame-Options"), "DENY")
+            self.assertNotIn("Content-Security-Policy", resp.headers)
+        self.loop.run_until_complete(scenario())
+
+    def test_embeddable_switch_relaxes_framing(self):
+        """Embedding is opt-in for proxies and demos; the default must stay safe."""
+        from unittest.mock import patch
+
+        with patch.object(settings, "WEB_PANEL_EMBEDDABLE", True):
+            async def scenario():
+                await self._start()
+                resp = await self.client.get("/admin/login")
+                self.assertNotIn("X-Frame-Options", resp.headers)
+                self.assertEqual(resp.headers.get("Content-Security-Policy"), "frame-ancestors *")
+            self.loop.run_until_complete(scenario())
+
     # ── happy path ───────────────────────────────────────────────────
     def test_dashboard_renders_after_login(self):
         async def scenario():
