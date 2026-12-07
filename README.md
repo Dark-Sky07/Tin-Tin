@@ -22,7 +22,7 @@
   <a href="https://github.com/Dark-Sky07/Tin-Tin/actions/workflows/ci.yml"><img alt="ci" src="https://img.shields.io/github/actions/workflow/status/Dark-Sky07/Tin-Tin/ci.yml?branch=main&style=for-the-badge&label=tests&color=brightgreen"></a>
   <a href="https://github.com/Dark-Sky07/Tin-Tin/actions/workflows/security.yml"><img alt="security" src="https://img.shields.io/github/actions/workflow/status/Dark-Sky07/Tin-Tin/security.yml?branch=main&style=for-the-badge&label=security&color=blue"></a>
   <img alt="python" src="https://img.shields.io/badge/python-3.11%20%7C%203.12-3776AB?style=for-the-badge&logo=python&logoColor=white">
-  <img alt="tests" src="https://img.shields.io/badge/tests-177%20passing-brightgreen?style=for-the-badge">
+  <img alt="tests" src="https://img.shields.io/badge/tests-181%20passing-brightgreen?style=for-the-badge">
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-proprietary-red?style=for-the-badge"></a>
 </p>
 
@@ -338,7 +338,7 @@ flowchart LR
 | **ابطال نشست** | تغییر رمز، همهٔ سشن‌های قبلی را باطل می‌کند (امضا به هش رمز گره خورده است) |
 | **پنل خاموش = نامرئی** | وقتی خاموش است مسیرهای `/admin` حتی ثبت نمی‌شوند → `404` |
 | **هدرها** | `Cache-Control: no-store`، `X-Frame-Options: DENY`، `Referrer-Policy: no-referrer`، `noindex` |
-| **جاسازی در iframe** | پیش‌فرض مسدود (ضد clickjacking)؛ برای داشبورد پشت پروکسی یا دمو، `WEB_PANEL_EMBEDDABLE=1` |
+| **جاسازی در iframe** | پیش‌فرض مسدود (ضد clickjacking)؛ با `WEB_PANEL_EMBEDDABLE=1` کوکی به `SameSite=None; Secure` تغییر می‌کند (لازم برای قاب میان‌سایتی) — HTTPS الزامی |
 | **بدون افشای راز** | اعتبارنامهٔ پنل‌ها ماسک می‌شود، کلید درگاه‌ها فقط «تنظیم شده / خالی» — تست خودکار تضمین می‌کند |
 
 ### صفحه‌ها
@@ -437,7 +437,7 @@ python -m app.tools.doctor --json   # خروجی ماشین‌خوان برای 
 ```bash
 python -m compileall -q app alembic tests
 python -m pyflakes app
-python -m unittest discover -s tests -t .     # 177 تست
+python -m unittest discover -s tests -t .     # 181 تست
 python -m alembic current                     # انتظار: 0004_orders
 ```
 
