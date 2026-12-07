@@ -13,7 +13,8 @@
 
 <p align="center">
   <b>فروشگاه VPN تلگرامیِ خودمیزبان — پرداخت، ساخت سرویس و تحویل، همه خودکار.</b><br>
-  <sub>Self-hosted Telegram VPN store with verified payments, idempotent provisioning and one-tap delivery.</sub>
+  <sub>Self-hosted Telegram VPN store with verified payments, idempotent provisioning and one-tap delivery.</sub><br>
+  <sub>🆕 <b>پنل مدیریت وب</b> — مدیریت کامل از مرورگر، امن و راست‌به‌چپ</sub>
 </p>
 
 <p align="center">
@@ -21,17 +22,17 @@
   <a href="https://github.com/Dark-Sky07/Tin-Tin/actions/workflows/ci.yml"><img alt="ci" src="https://img.shields.io/github/actions/workflow/status/Dark-Sky07/Tin-Tin/ci.yml?branch=main&style=for-the-badge&label=tests&color=brightgreen"></a>
   <a href="https://github.com/Dark-Sky07/Tin-Tin/actions/workflows/security.yml"><img alt="security" src="https://img.shields.io/github/actions/workflow/status/Dark-Sky07/Tin-Tin/security.yml?branch=main&style=for-the-badge&label=security&color=blue"></a>
   <img alt="python" src="https://img.shields.io/badge/python-3.11%20%7C%203.12-3776AB?style=for-the-badge&logo=python&logoColor=white">
-  <img alt="tests" src="https://img.shields.io/badge/tests-151%20passing-brightgreen?style=for-the-badge">
+  <img alt="tests" src="https://img.shields.io/badge/tests-171%20passing-brightgreen?style=for-the-badge">
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-proprietary-red?style=for-the-badge"></a>
 </p>
 
 <p align="center">
   <a href="#quickstart">🚀 شروع سریع</a> ·
   <a href="#features">✨ امکانات</a> ·
+  <a href="#webpanel">🌐 پنل وب</a> ·
+  <a href="#admin">🛠 کنسول تلگرام</a> ·
   <a href="#panels">🖥 پنل‌ها</a> ·
   <a href="#gateways">💳 درگاه‌ها</a> ·
-  <a href="#admin">🛠 کنسول مدیریت</a> ·
-  <a href="#webpanel">🌐 پنل وب</a> ·
   <a href="#security">🔐 امنیت</a> ·
   <a href="#ops">🧰 استقرار و پایش</a> ·
   <a href="#faq">❓ پرسش‌ها</a>
@@ -82,6 +83,7 @@
 - ویزارد افزودن پنل، نگاشت اینباند به پلن، تست اتصال
 - کد تخفیف، کاربران، ارسال همگانی، تنظیمات، بکاپ، لایسنس
 - **🩺 سلامت و عیب‌یابی سیستم**
+- **🌐 پنل مدیریت وب** — همین کارها از مرورگر، با ورود امن و CSRF
 
 </td>
 </tr>
@@ -104,6 +106,7 @@
 - پاک‌سازی خودکار secretها از لاگ‌ها
 - محدودسازی نرخ: ۶ درخواست / ۲ ثانیه برای هر کاربر
 - گردش‌کار امنیتی: اسکن secret + `pip-audit` + CodeQL
+- پنل وب: `scrypt` + سشن امضاشده + CSRF + قفل ضد حدس رمز
 
 </td>
 </tr>
@@ -127,6 +130,7 @@ flowchart LR
     O -->|یک‌بار، اتمی| D([📦 تحویل: ساب + QR])
     S([⏱ زمان‌بند]) -.->|بازیابی سفارش‌های گیرکرده| O
     A([🛠 مدیر]) -.->|رسید دستی / تلاش مجدد| O
+    A -.->|از پنل وب: تأیید / رد / عودت| O
 ```
 
 - **بازگشت مرورگر هرگز مدرک پرداخت نیست.** تأیید فقط با استعلام مستقیم از API درگاه یا تأیید دستی مدیر انجام می‌شود.
@@ -205,6 +209,9 @@ sudo systemctl daemon-reload && sudo systemctl enable --now tintin-bot
 journalctl -u tintin-bot -f
 ```
 
+> **بعد از استقرار** در تلگرام `/adm` → ⚙️ تنظیمات → **🌐 پنل وب مدیریت** را روشن کنید و آدرس `https://<دامنه>/admin` را باز کنید.
+> (پنل پیش‌فرض خاموش است؛ اولین بازدید صفحهٔ ساخت رمز را نشان می‌دهد.)
+>
 > **بعد از هر استقرار:** `python -m app.tools.doctor` را اجرا کنید. اگر خطای بازدارنده‌ای باشد (پنل بدون اعتبارنامه، نبود درگاه آماده، دیتابیس خراب)، با کد خروج `1` برمی‌گردد.
 
 **پیش‌فرض‌ها:** SQLite در `./tintin.db`، مهاجرت خودکار (`AUTO_MIGRATE=1`)، پورت `8080` فقط برای callback درگاه‌های آنلاین.
@@ -218,7 +225,7 @@ journalctl -u tintin-bot -f
 | پایگاه داده | `DATABASE_URL`, `AUTO_MIGRATE` |
 | امنیت | `SECRET_ENCRYPTION_KEY`, `SECRETS_DIR`, `BACKUP_PASSWORD` / `BACKUP_KEY` |
 | لایسنس | `LICENSE_KEY`, `LICENSE_PUBLIC_KEY`, `LICENSE_SERVER_URL`, `LICENSE_CACHE_TTL`, `LICENSE_OFFLINE_GRACE` |
-| Callback | `PUBLIC_BASE_URL`, `CALLBACK_ENABLED`, `CALLBACK_HOST`, `CALLBACK_PORT` |
+| Callback / پنل وب | `PUBLIC_BASE_URL`, `CALLBACK_ENABLED`, `CALLBACK_HOST`, `CALLBACK_PORT` — پنل روی همان پورت: `/admin` |
 | درگاه‌ها | `ZARINPAL_MERCHANT_ID`, `PAYIR_API_KEY`, `NEXTPAY_API_KEY`, `IDPAY_API_KEY`, `ZIBAL_API_KEY`, `PAYPING_API_KEY`, `NOWPAYMENTS_API_KEY`, `PLISIO_API_KEY`, `USDT_TRC20`, `USDT_RATE` |
 | زمان‌بندی | `RECONCILE_MINUTES`, `EXPIRY_CHECK_MINUTES`, `PAYMENT_TIMEOUT`, `PANEL_TIMEOUT` |
 
@@ -307,32 +314,47 @@ journalctl -u tintin-bot -f
 
 ## 🌐 پنل مدیریت وب
 
-یک پنل کاملِ وب که روی همان سرویسِ callback سوار می‌شود (بدون پورت یا دامنهٔ جدا): `https://<PUBLIC_BASE_URL>/admin`.
-پیش‌فرض **خاموش** است و فقط از کنسول تلگرام روشن می‌شود (`تنظیمات ← 🌐 پنل وب مدیریت`).
+پنل کاملِ وب روی **همان سرویس callback** — نه پورت جدید، نه دامنهٔ جدید، نه سرویس جدا: `https://<دامنه>/admin`.
+پیش‌فرض **خاموش** است و فقط از کنسول تلگرام روشن می‌شود (`/adm` → ⚙️ تنظیمات → **🌐 پنل وب مدیریت**).
+
+```mermaid
+flowchart LR
+    T[تلگرام /adm] -->|🌐 پنل وب را روشن کن| W[web_panel_enabled=1]
+    W --> S[aiohttp callback server]
+    S -->|/admin| P[داشبورد وب]
+    P -->|تأیید پرداخت| C[confirm_payment اتمی]
+    C --> N[اعلان تلگرام به کاربر]
+```
+
+### دسترسی و امنیت
 
 | ویژگی | جزئیات |
 |---|---|
 | **ورود امن** | نام کاربری + رمز با `scrypt` (`N=2¹⁴`)، کوکی `HttpOnly`/`SameSite=Lax` با عمر ۱۲ ساعت، امضای HMAC-SHA256 |
 | **ابتدای کار** | اگر رمزی تنظیم نشده باشد، هر مسیر پنل به `/admin/setup` می‌رود؛ اولین رمز همان‌جا ساخته می‌شود |
-| **CSRF** | توکن مخصوص هر سشن برای همهٔ POSTها (فرم یا هدر `X-CSRF-Token`)؛ بدون توکن → ۴۰۳ |
-| **ضد حملهٔ رمز** | قفل موقت بعد از ۸ تلاش ناموفق در ۱۵ دقیقه (پیش‌فرض)، همهٔ تلاش‌ها لاگ می‌شوند |
+| **ساخت از تلگرام** | `🔑 تغییر نام کاربری/رمز پنل وب` — پیام حاوی رمز بلافاصله از چت حذف می‌شود |
+| **CSRF** | توکن مخصوص هر سشن برای همهٔ POSTها (فرم یا هدر `X-CSRF-Token`)؛ بدون توکن → `403` |
+| **ضد حملهٔ رمز** | قفل موقت بعد از ۸ تلاش ناموفق در ۱۵ دقیقه → `429` |
 | **ابطال نشست** | تغییر رمز، همهٔ سشن‌های قبلی را باطل می‌کند (امضا به هش رمز گره خورده است) |
-| **دسترسی‌ها** | `no-store`، `X-Frame-Options: DENY`، `Referrer-Policy: no-referrer`، `noindex` |
+| **پنل خاموش = نامرئی** | وقتی خاموش است مسیرهای `/admin` حتی ثبت نمی‌شوند → `404` |
+| **هدرها** | `Cache-Control: no-store`، `X-Frame-Options: DENY`، `Referrer-Policy: no-referrer`، `noindex` |
+| **بدون افشای راز** | اعتبارنامهٔ پنل‌ها ماسک می‌شود، کلید درگاه‌ها فقط «تنظیم شده / خالی» — تست خودکار تضمین می‌کند |
+
+### صفحه‌ها
 
 | صفحه | کارها |
 |---|---|
-| 📊 داشبورد | درآمد ۲۴ساعت/۷/۳۰ روز، نمودار ۷ روزه، سرشماری کاربر/سرویس، آخرین پرداخت‌ها و سفارش‌ها |
-| 🧾 پرداخت‌ها | فیلتر بر اساس وضعیت، صفحه‌بندی، **تأیید/رد رسید از مرورگر** (همان مسیر اتمی ربات + اعلان تلگرام به کاربر) |
-| 📦 سفارش‌ها | وضعیت‌ها، **تلاش مجدد ساخت** و **عودت به کیف پول** با یک کلیک |
-| 👥 کاربران | جستجو بر اساس شناسه/نام، موجودی، تعداد سرویس، مسدودبودن |
+| 📊 داشبورد | درآمد ۲۴ساعت/۷/۳۰ روز، نمودار میله‌ای ۷ روزه (فقط CSS، بدون CDN)، سرشماری کاربر/سرویس، آخرین پرداخت‌ها و سفارش‌ها |
+| 🧾 پرداخت‌ها | فیلتر وضعیت + صفحه‌بندی ۲۵تایی، **تأیید/رد رسید از مرورگر** — همان `confirm_payment`/`reject_payment` اتمی ربات + اعلان تلگرام به کاربر |
+| 📦 سفارش‌ها | مشاهدهٔ وضعیت، **تلاش مجدد ساخت**، **عودت به کیف پول** |
+| 👥 کاربران | جستجو بر اساس شناسهٔ تلگرام / یوزرنیم / نام / کد معرف، موجودی، تعداد سرویس، وضعیت |
 | 🖥 پنل‌ها | وضعیت هر پنل با اعتبارنامهٔ **ماسک‌شده** (رمز/توکن هرگز به مرورگر نمی‌رود) |
-| 📋 پلن‌ها | ساخت/ویرایش/فعال‌سازی و تغییر قیمت، حجم، مدت، پروتکل |
-| ⚙️ تنظیمات | ویرایش تنظیمات عمومی، **کلید درگاه‌ها فقط به‌صورت «تنظیم شده/خالی»**، روشن/خاموش‌کردن پنل، تغییر رمز |
-| 🩺 سلامت | همان گزارش `doctor` با شمارش ✅/⚠️/❌ و خروجی JSON در `/admin/health.json` |
+| 📋 پلن‌ها | ساخت/ویرایش نام، قیمت، حجم، مدت، پروتکل، تخفیف و فعال/غیرفعال‌سازی با اعتبارسنجی |
+| ⚙️ تنظیمات | تنظیمات عمومی + سوئیچ‌ها (کارت‌به‌کارت، رمزارز، زیرمجموعه‌گیری)، کلید درگاه‌ها، روشن/خاموش‌کردن پنل و تغییر رمز |
+| 🩺 سلامت | همان گزارش `doctor` با شمارش ✅/⚠️/❌ و خروجی ماشین‌خوان در `/admin/health.json` |
 
-> **پشت پروکسی معکوس (Nginx/Caddy)** حتماً HTTPS بدهید و هدرها را پاس کنید؛ برای کوکی امن، `PUBLIC_BASE_URL` را با `https://` تنظیم کنید.
-
----
+> **پشت پروکسی معکوس (Nginx/Caddy)** حتماً HTTPS بدهید و `/admin` و `/callback` را پاس کنید؛
+> برای کوکی امن، `PUBLIC_BASE_URL` را با `https://` تنظیم کنید. نمونهٔ کامل Nginx در [`docs/INSTALL.md`](docs/INSTALL.md) بخش «۲) پنل مدیریت وب».
 
 <a id="security"></a>
 
@@ -347,6 +369,8 @@ journalctl -u tintin-bot -f
 | **تسویهٔ پرداخت** | استعلام مستقیم از API + قفل اتمی + ایندکس یکتا + بررسی مبلغ |
 | **نرخ درخواست** | ۶ درخواست/۲ثانیه برای هر کاربر؛ معافیت بررسی پرداخت و مدیران |
 | **پنل وب** | پیش‌فرض خاموش، `scrypt` + کوکی امضاشده، CSRF اجباری، قفل پس از ۸ خطا، بدون نمایش هیچ راز |
+| **پنل وب (احراز هویت)** | سشن بدون وضعیت در دیتابیس، اما **قابل ابطال**: امضای کوکی به هش رمز فعلی گره خورده و تغییر رمز همهچیز را باطل میکند |
+| **پنل وب (اقدامها)** | تأیید/رد و ساخت/عودت از همان سرویسهای اتمی ربات رد میشوند؛ کنسول وب و تلگرام هرگز دو نتیجهٔ متفاوت نمیدهند |
 | **زنجیرهٔ تأمین** | `pip-audit` روی هر push و هفتگی، CodeQL برای Python، اسکن «فایل حساس کامیت‌شده» |
 
 ### ساخت لایسنس (فروشنده)
@@ -412,7 +436,7 @@ python -m app.tools.doctor --json   # خروجی ماشین‌خوان برای 
 ```bash
 python -m compileall -q app alembic tests
 python -m pyflakes app
-python -m unittest discover -s tests -t .     # 151 تست
+python -m unittest discover -s tests -t .     # 171 تست
 python -m alembic current                     # انتظار: 0004_orders
 ```
 
@@ -423,6 +447,8 @@ flowchart LR
     B --> D[app/database]
     E[app/webhook] --> B
     F[app/tools] --> B
+    G[app/web admin panel] --> B
+    G --> H[app/web/auth]
 ```
 
 ```
@@ -437,7 +463,8 @@ app/
 └─ webhook.py     Callback server
 ```
 
-تست‌ها شامل: لایسنس fail-closed، رمزنگاری، مهاجرت‌ها، همهٔ درگاه‌ها با fixture، تسویهٔ اتمی/رقابتی، رسید تکراری، ماشین حالت سفارش + بازیابی timeout، تمدید، کد تخفیف، آداپتورهای پنل (مدرن و قدیمی)، بکاپ رمزنگاری‌شده، مسیرهای هندلر، **پنل وب** (هش رمز، جعل سشن، CSRF، قفل رمز، مسیرهای مدیریت) و **پایداری انتشار** (هم‌خوانی نسخه/مستندات/CI).
+تست‌ها شامل: لایسنس fail-closed، رمزنگاری، مهاجرت‌ها، همهٔ درگاه‌ها با fixture، تسویهٔ اتمی/رقابتی، رسید تکراری، ماشین حالت سفارش + بازیابی timeout، تمدید، کد تخفیف، آداپتورهای پنل (مدرن و قدیمی)، بکاپ رمزنگاری‌شده، مسیرهای هندلر، **پنل وب** (هش/تأیید رمز، جعل و انقضای سشن، CSRF، قفل رمز، تأیید/رد واقعی پرداخت، CRUD پلن،
+عدم افشای راز، همخوانی کلیدهای تنظیمات وب و تلگرام) و **پایداری انتشار** (هم‌خوانی نسخه/مستندات/CI).
 
 ---
 
@@ -447,7 +474,7 @@ app/
 
 | نسخه | سرخط |
 |---|---|
-| **[v1.3.0](https://github.com/Dark-Sky07/Tin-Tin/releases/tag/v1.3.0)** ⭐ | **پنل مدیریت وب کامل** (ورود امن، پرداخت/سفارش/کاربر/پلن، ویرایش تنظیمات، سلامت) با ۲۵ تست امنیتی |
+| **[v1.3.0](https://github.com/Dark-Sky07/Tin-Tin/releases/tag/v1.3.0)** ⭐ | **پنل مدیریت وب کامل** (ورود امن، پرداخت/سفارش/کاربر/پلن، ویرایش تنظیمات، سلامت) با ۴۲ تست امنیتی |
 | [v1.2.2](https://github.com/Dark-Sky07/Tin-Tin/releases/tag/v1.2.2) | نصب‌کنندهٔ یک‌دستوری (systemd/Docker)، آپگرید ایمن، راهنمای نصب و ۹ تست نصب |
 | [v1.2.1](https://github.com/Dark-Sky07/Tin-Tin/releases/tag/v1.2.1) | صفحهٔ اصلی حرفه‌ای، تست‌های پایداری مستندات، رفع دو هشدار CodeQL |
 | [v1.2.0](https://github.com/Dark-Sky07/Tin-Tin/releases/tag/v1.2.0) | سلامت و عیب‌یابی، CI چندنسخه‌ای، گردش‌کار امنیتی، الگوی رسمی ریلیز، مجوز اختصاصی |
@@ -462,6 +489,13 @@ app/
 <a id="faq"></a>
 
 ## ❓ پرسش‌های متداول
+
+**آیا پنل وب امن است؟** پیش‌فرض خاموش است، رمز با `scrypt` ذخیره می‌شود، همهٔ POSTها CSRF دارند، بعد از ۸ خطا قفل می‌شود
+و هیچ رازی (رمز پنل‌ها، کلید درگاه‌ها) به مرورگر نمی‌رود. توصیه: پشت HTTPS و در صورت امکان محدود به IP خودتان.
+
+**پنل وب جایگزین ربات است؟** نه — هر دو روی یک لایهٔ سرویس کار می‌کنند. هر کاری از وب انجام دهید، همان اثر را در تلگرام دارد
+و برعکس؛ هیچ داده‌ای دو نسخه نمی‌شود.
+
 
 <details>
 <summary><b>آیا بدون لایسنس VIP کار می‌کند؟</b></summary>

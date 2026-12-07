@@ -136,7 +136,7 @@ NAV = [
     ("/admin/orders", "📦", "سفارش‌ها"),
     ("/admin/users", "👥", "کاربران"),
     ("/admin/panels", "🖥", "پنل‌ها"),
-    ("/admin/plans", "📦", "پلن‌ها"),
+    ("/admin/plans", "📋", "پلن‌ها"),
     ("/admin/settings", "⚙️", "تنظیمات"),
     ("/admin/health", "🩺", "سلامت"),
 ]

@@ -72,6 +72,35 @@ class ReleaseHygieneTests(unittest.TestCase):
         self.assertIn(f"{count.translate(persian)} تست", current,
                       "CHANGELOG's current section must state the same test count")
 
+
+    def test_readme_documents_the_web_panel(self):
+        """The panel ships in this release, so the front page must describe it truthfully."""
+        from app.web.templates import NAV
+
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn('id="webpanel"', readme, "README needs a web panel section")
+        self.assertIn('href="#webpanel"', readme, "the panel must be reachable from the header nav")
+        for path, _icon, label in NAV:
+            self.assertIn(label, readme, f"README must mention the panel screen {path} ({label})")
+
+    def test_web_panel_nav_icons_are_unique(self):
+        from app.web.templates import NAV
+
+        icons = [icon for _path, icon, _label in NAV]
+        self.assertEqual(len(icons), len(set(icons)), "sidebar icons must be distinguishable")
+        labels = [label for _path, _icon, label in NAV]
+        self.assertEqual(len(labels), len(set(labels)), "sidebar labels must be unique")
+
+    def test_readme_never_overstates_test_counts(self):
+        """The badge must match the tests that actually exist, not a number typed by hand."""
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        badge = int(re.search(r"tests-(\d+)%20passing", readme).group(1))
+        loader = __import__("unittest").TestLoader()
+        discovered = loader.discover(str(ROOT / "tests"), top_level_dir=str(ROOT))
+        total = discovered.countTestCases()
+        self.assertEqual(badge, total,
+                         f"README badge says {badge} tests but the suite has {total}")
+
     def test_release_docs_exist(self):
         for rel in ("LICENSE", "SECURITY.md", "CHANGELOG.md", "docs/RELEASE_TEMPLATE.md",
                     "docs/INSTALL.md", "scripts/install.sh", ".github/workflows/ci.yml",
