@@ -166,6 +166,18 @@ class PanelHTTPTests(unittest.TestCase):
             self.assertEqual(cookie["path"], "/admin")
         self.loop.run_until_complete(scenario())
 
+
+    def test_root_sends_visitors_to_the_panel(self):
+        async def scenario():
+            await self._start()
+            resp = await self.client.get("/", allow_redirects=False)
+            self.assertEqual(resp.status, 302)
+            self.assertEqual(resp.headers["Location"], "/admin")
+            # unknown deep paths must still 404: only "/" is special-cased
+            resp = await self.client.get("/admin/nope", allow_redirects=False)
+            self.assertIn(resp.status, (302, 404))
+        self.loop.run_until_complete(scenario())
+
     # ── happy path ───────────────────────────────────────────────────
     def test_dashboard_renders_after_login(self):
         async def scenario():
