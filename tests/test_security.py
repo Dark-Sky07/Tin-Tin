@@ -1,5 +1,4 @@
 import logging
-import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -40,7 +39,7 @@ class SecurityTests(unittest.TestCase):
             self.assertEqual(c2.decrypt(token), "abc")
 
     def test_panel_secrets_encrypted_at_rest_in_db(self):
-        with tempfile.TemporaryDirectory() as tmp, temp_db():
+        with tempfile.TemporaryDirectory(), temp_db():
             with patch.object(settings, "SECRET_ENCRYPTION_KEY", "test-encryption-key"):
                 reset_cipher_for_tests()
                 db = SessionLocal()
@@ -61,7 +60,7 @@ class SecurityTests(unittest.TestCase):
                     db.close()
 
     def test_secret_settings_encrypted_at_rest(self):
-        with tempfile.TemporaryDirectory() as tmp, temp_db():
+        with tempfile.TemporaryDirectory(), temp_db():
             with patch.object(settings, "SECRET_ENCRYPTION_KEY", "test-encryption-key"):
                 reset_cipher_for_tests()
                 set_setting("zarinpal_merchant", "merchant-uuid-123456")
@@ -99,6 +98,52 @@ class SecurityTests(unittest.TestCase):
             logger.removeHandler(handler)
         self.assertNotIn("AAbbCCdd", stream.getvalue())
         self.assertIn("REDACTED", stream.getvalue())
+
+    def test_referral_codes_are_not_md5_or_guessable(self):
+        import hashlib
+        from app.database import _gen_referral_code, get_or_create_user
+        from tests.helpers import temp_db
+
+        with temp_db():
+            tg_id = 987654321
+            code = _gen_referral_code(tg_id)
+            self.assertEqual(len(code), 8)
+            self.assertTrue(code.isalnum())
+            # Must not be the (insecure) unkeyed MD5 of the telegram id
+            self.assertNotEqual(code, hashlib.md5(str(tg_id).encode()).hexdigest()[:8].upper())
+            self.assertNotEqual(code, hashlib.sha256(str(tg_id).encode()).hexdigest()[:8].upper())
+            # Codes stay unique across users
+            other = _gen_referral_code(tg_id + 1)
+            self.assertNotEqual(code, other)
+            user = get_or_create_user(tg_id, "u", "User")
+            self.assertEqual(len(user.referral_code), 8)
+
+    def test_encryption_key_path_is_not_logged(self):
+        import logging
+        import re
+        import tempfile
+        from io import StringIO
+        from pathlib import Path as P
+        from app.utils.security import SecretCipher
+
+        stream = StringIO()
+        handler = logging.StreamHandler(stream)
+        logger = logging.getLogger("app.utils.security")
+        old_level = logger.level
+        logger.addHandler(handler)
+        logger.setLevel(logging.DEBUG)
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                # a fresh dir forces the "auto-generated key file" path, which is what used to leak a path
+                SecretCipher(key="", secrets_dir=P(tmp))
+        finally:
+            logger.removeHandler(handler)
+            logger.setLevel(old_level)
+
+        log_text = stream.getvalue()
+        # No filesystem paths or key material in logs
+        self.assertEqual(re.findall(r"/[\w./-]+\.key", log_text), [], log_text)
+        self.assertNotIn("fernet.key", log_text)
 
     def test_join_base_url_preserves_web_base_path(self):
         self.assertEqual(

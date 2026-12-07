@@ -58,9 +58,9 @@ class SecretCipher:
                     fh.write(fernet_key)
                 self._auto_generated = True
                 logger.warning(
-                    "Generated local encryption key at %s (0600). Set SECRET_ENCRYPTION_KEY in your "
-                    "secret manager before production; losing this file makes DB secrets unreadable.",
-                    key_file,
+                    "Generated a local encryption key file (mode 0600) inside SECRETS_DIR. Set "
+                    "SECRET_ENCRYPTION_KEY in your secret manager before production; losing that file "
+                    "makes encrypted DB secrets unreadable."
                 )
         self._fernet = Fernet(fernet_key)
 

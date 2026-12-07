@@ -411,9 +411,28 @@ def _seed_defaults():
 
 
 def _gen_referral_code(telegram_id: int) -> str:
+    """Short, non-reversible referral code.
+
+    Keyed SHA-256 (keyed with the instance secret) instead of a bare digest: codes are
+    public, so nobody should be able to enumerate or precompute them from Telegram IDs,
+    and the secret keeps the mapping instance-specific.
+    """
     import hashlib
-    h = hashlib.md5(str(telegram_id).encode()).hexdigest()[:8].upper()
-    return h
+    import secrets
+
+    key = (settings.SECRET_ENCRYPTION_KEY or settings.INSTANCE_ID or "tintin").encode("utf-8")
+    digest = hashlib.sha256(key + b"|referral|" + str(telegram_id).encode()).hexdigest()
+    code = digest[:8].upper()
+    db = SessionLocal()
+    try:
+        # extremely unlikely, but never hand out a duplicate code
+        for _ in range(5):
+            if not db.query(User).filter(User.referral_code == code).first():
+                break
+            code = secrets.token_hex(4).upper()
+    finally:
+        db.close()
+    return code
 
 
 def get_setting(key: str, default: str = "") -> str:

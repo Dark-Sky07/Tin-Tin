@@ -21,7 +21,7 @@
   <a href="https://github.com/Dark-Sky07/Tin-Tin/actions/workflows/ci.yml"><img alt="ci" src="https://img.shields.io/github/actions/workflow/status/Dark-Sky07/Tin-Tin/ci.yml?branch=main&style=for-the-badge&label=tests&color=brightgreen"></a>
   <a href="https://github.com/Dark-Sky07/Tin-Tin/actions/workflows/security.yml"><img alt="security" src="https://img.shields.io/github/actions/workflow/status/Dark-Sky07/Tin-Tin/security.yml?branch=main&style=for-the-badge&label=security&color=blue"></a>
   <img alt="python" src="https://img.shields.io/badge/python-3.11%20%7C%203.12-3776AB?style=for-the-badge&logo=python&logoColor=white">
-  <img alt="tests" src="https://img.shields.io/badge/tests-115%20passing-brightgreen?style=for-the-badge">
+  <img alt="tests" src="https://img.shields.io/badge/tests-117%20passing-brightgreen?style=for-the-badge">
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-proprietary-red?style=for-the-badge"></a>
 </p>
 
@@ -358,7 +358,7 @@ python -m app.tools.doctor --json   # خروجی ماشین‌خوان برای 
 ```bash
 python -m compileall -q app alembic tests
 python -m pyflakes app
-python -m unittest discover -s tests -t .     # 115 تست
+python -m unittest discover -s tests -t .     # 117 تست
 python -m alembic current                     # انتظار: 0004_orders
 ```
 
