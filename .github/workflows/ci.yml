@@ -1,0 +1,63 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pyflakes
+      - name: Byte-compile
+        run: python -m compileall -q app alembic tests
+      - name: Lint (pyflakes, app only)
+        run: python -m pyflakes app
+      - name: Migrations + tests
+        env:
+          BOT_TOKEN: "123456:ci-token"
+          ADMIN_ID: "1"
+          SECRET_ENCRYPTION_KEY: "ci-encryption-key"
+          BACKUP_PASSWORD: "ci-backup-pass"
+          LICENSE_PUBLIC_KEY: ""
+        run: python -m unittest discover -s tests -t . -v
+      - name: Preflight doctor (JSON report artifact)
+        if: always()
+        env:
+          BOT_TOKEN: "123456:ci-token"
+          ADMIN_ID: "1"
+          SECRET_ENCRYPTION_KEY: "ci-encryption-key"
+          BACKUP_PASSWORD: "ci-backup-pass"
+        run: python -m app.tools.doctor --json > doctor-report.json || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: doctor-report-py${{ matrix.python }}
+          path: doctor-report.json
+          retention-days: 7

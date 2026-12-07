@@ -1,0 +1,47 @@
+# TinTin VPN Bot - systemd unit
+# Install:
+#   sudo cp deploy/tintin-bot.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now tintin-bot
+# Logs: journalctl -u tintin-bot -f   |   Backups: /opt/tintin/backups
+[Unit]
+Description=TinTin VPN Telegram Bot
+Documentation=https://github.com/Dark-Sky07/Tin-Tin
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tintin
+Group=tintin
+WorkingDirectory=/opt/tintin
+EnvironmentFile=/opt/tintin/.env
+Environment=PYTHONUNBUFFERED=1
+Environment=TZ=Asia/Tehran
+ExecStart=/opt/tintin/.venv/bin/python -m app.main
+Restart=always
+RestartSec=5
+TimeoutStopSec=30
+KillSignal=SIGTERM
+
+# Hardening: the bot only needs its own directory + outbound network.
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+ReadWritePaths=/opt/tintin
+UMask=0077
+
+# Resource limits (raise if you broadcast to >100k users)
+LimitNOFILE=8192
+MemoryMax=1G
+
+[Install]
+WantedBy=multi-user.target
