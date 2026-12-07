@@ -1,5 +1,32 @@
 # TinTin VPN Bot — Changelog
 
+## v1.2.2 — 2026-12-07
+
+### تازه‌ها
+- **نصب‌کنندهٔ یک‌دستوری `scripts/install.sh`** — نصب کامل و خودکار روی Debian/Ubuntu، RHEL/Fedora/Rocky/Alma، Arch و Alpine:
+  تشخیص مدیر بسته و نصب همهٔ پیش‌نیازها (پایتون در صورت نیاز با deadsnakes، venv، pip، بیلدتولز، sqlite، tzdata، git، rsync)،
+  ساخت کاربر بدون دسترسی سرویس، کپی امن به `/opt/tintin`، ساخت venv و نصب وابستگی‌ها، **تولید خودکار `SECRET_ENCRYPTION_KEY` و
+  `BACKUP_PASSWORD`**، ویزارد `.env` با کوتیشن‌گذاری صحیح، مهاجرت Alembic، گزارش `doctor` و نصب/فعال‌سازی یونیت systemd سخت‌شده.
+- **حالت Docker** (`--docker`) با نصب خودکار Docker/Compose، **حالت بدون پرسش** (`-y` + متغیرهای محیطی) برای Ansible/CI،
+  **حذف سرویس** (`--uninstall` و `--purge`) و **آپگرید idempotent** که داده‌ها و رازها را حفظ می‌کند.
+- **راهنمای نصب** [`docs/INSTALL.md`](docs/INSTALL.md) با جدول گام‌ها، همهٔ گزینه‌ها، عیب‌یابی و نکات امنیتی.
+- **۹ تست نصب‌کننده** ([`tests/test_installer.py`](tests/test_installer.py)) که اسکریپت را واقعاً در پوشهٔ موقت نصب می‌کنند:
+  ساخت `.env`/دیتابیس/رازها، **قابل‌source بودن `.env` با مقادیر دارای فاصله**، حفظ رازها و دیتابیس در آپگرید، ثبت
+  `PUBLIC_BASE_URL`، و رفتار درست `--uninstall`/`--purge`، به‌همراه بررسی ShellCheck در CI.
+
+### اصلاح
+- **قالب `.env.example`**: مقدار `BOT_NAME` حالا کوتیشن‌گذاری شده است؛ قبلاً `BOT_NAME=TinTin VPN` باعث خطای
+  `VPN: command not found` هنگام `set -a; . .env` می‌شد (نصب‌کننده هم همهٔ مقادیر دارای فاصله را خودش کوتیشن‌گذاری می‌کند).
+
+### امنیت
+- اسکریپت هیچ فایل حساسی در مخزن نمی‌نویسد، `.env` را با مجوز `600` و مالکیت root می‌سازد و `.secrets/` را `700` نگه می‌دارد.
+- یونیت systemd تولیدی همان سخت‌سازی قبلی را دارد (`ProtectSystem=strict`, `NoNewPrivileges`, `MemoryDenyWriteExecute`, …).
+
+### آزمون
+- **۱۲۶ تست** (۹ تست نصب‌کننده + به‌روزرسانی بررسی مستندات برای `docs/INSTALL.md`)، ShellCheck پاک، pyflakes پاک.
+
+---
+
 ## v1.2.1 — 2026-12-07
 
 ### تازه‌ها

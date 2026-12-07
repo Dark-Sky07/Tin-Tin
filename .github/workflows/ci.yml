@@ -39,6 +39,10 @@ jobs:
         run: python -m compileall -q app alembic tests
       - name: Lint (pyflakes, app only)
         run: python -m pyflakes app
+      - name: Lint installer (shellcheck)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
+          shellcheck --severity=warning scripts/install.sh
       - name: Migrations + tests
         env:
           BOT_TOKEN: "123456:ci-token"

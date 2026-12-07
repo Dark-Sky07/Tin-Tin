@@ -74,8 +74,9 @@ class ReleaseHygieneTests(unittest.TestCase):
 
     def test_release_docs_exist(self):
         for rel in ("LICENSE", "SECURITY.md", "CHANGELOG.md", "docs/RELEASE_TEMPLATE.md",
-                    ".github/workflows/ci.yml", ".github/workflows/security.yml",
-                    "Dockerfile", "docker-compose.yml", "deploy/tintin-bot.service"):
+                    "docs/INSTALL.md", "scripts/install.sh", ".github/workflows/ci.yml",
+                    ".github/workflows/security.yml", "Dockerfile", "docker-compose.yml",
+                    "deploy/tintin-bot.service"):
             self.assertTrue((ROOT / rel).exists(), f"missing {rel}")
 
     def test_ci_workflow_runs_the_test_suite(self):

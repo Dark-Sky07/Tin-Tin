@@ -9,7 +9,7 @@
 
 <h1 align="center">TinTin VPN Bot</h1>
 
-<p align="center"><sub>v1.2.1</sub></p>
+<p align="center"><sub>v1.2.2</sub></p>
 
 <p align="center">
   <b>فروشگاه VPN تلگرامیِ خودمیزبان — پرداخت، ساخت سرویس و تحویل، همه خودکار.</b><br>
@@ -21,7 +21,7 @@
   <a href="https://github.com/Dark-Sky07/Tin-Tin/actions/workflows/ci.yml"><img alt="ci" src="https://img.shields.io/github/actions/workflow/status/Dark-Sky07/Tin-Tin/ci.yml?branch=main&style=for-the-badge&label=tests&color=brightgreen"></a>
   <a href="https://github.com/Dark-Sky07/Tin-Tin/actions/workflows/security.yml"><img alt="security" src="https://img.shields.io/github/actions/workflow/status/Dark-Sky07/Tin-Tin/security.yml?branch=main&style=for-the-badge&label=security&color=blue"></a>
   <img alt="python" src="https://img.shields.io/badge/python-3.11%20%7C%203.12-3776AB?style=for-the-badge&logo=python&logoColor=white">
-  <img alt="tests" src="https://img.shields.io/badge/tests-117%20passing-brightgreen?style=for-the-badge">
+  <img alt="tests" src="https://img.shields.io/badge/tests-126%20passing-brightgreen?style=for-the-badge">
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-proprietary-red?style=for-the-badge"></a>
 </p>
 
@@ -152,7 +152,28 @@ pending_payment → provisioning → active
 
 ## 🚀 شروع سریع
 
-### با Docker (توصیه‌شده)
+### نصب خودکار با یک دستور (توصیه‌شده)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Dark-Sky07/Tin-Tin/main/scripts/install.sh -o install.sh
+sudo bash install.sh
+```
+
+نصب‌کننده خودش **همهٔ پیش‌نیازها را نصب می‌کند** (پایتون در صورت نیاز، venv، pip، بیلدتولز، sqlite، timezone)،
+کاربر سرویس می‌سازد، کلید رمزنگاری و رمز بکاپ تولید می‌کند، `.env` را ویزاردی می‌پرسد، مهاجرت‌ها را اجرا می‌کند،
+گزارش `doctor` می‌دهد و سرویس systemd را فعال می‌کند. توزیع‌های Debian/Ubuntu، RHEL/Fedora/Rocky/Alma، Arch و Alpine
+شناسایی می‌شوند و در صورت قدیمی‌بودن پایتون، مخزن deadsnakes اضافه می‌شود.
+
+```bash
+sudo bash install.sh --docker              # استقرار با Docker Compose (نصب خودکار Docker)
+sudo BOT_TOKEN=123:abc ADMIN_ID=42 bash install.sh -y --public-url https://bot.example.com
+sudo bash install.sh --uninstall           # حذف سرویس (داده‌ها می‌مانند)
+sudo bash install.sh --uninstall --purge   # حذف کامل
+```
+
+📘 راهنمای کامل گزینه‌ها، عیب‌یابی نصب و نکات امنیتی: [`docs/INSTALL.md`](docs/INSTALL.md)
+
+### با Docker (دستی)
 
 ```bash
 git clone https://github.com/Dark-Sky07/Tin-Tin.git && cd Tin-Tin
@@ -358,7 +379,7 @@ python -m app.tools.doctor --json   # خروجی ماشین‌خوان برای 
 ```bash
 python -m compileall -q app alembic tests
 python -m pyflakes app
-python -m unittest discover -s tests -t .     # 117 تست
+python -m unittest discover -s tests -t .     # 126 تست
 python -m alembic current                     # انتظار: 0004_orders
 ```
 
@@ -392,7 +413,8 @@ app/
 
 | نسخه | سرخط |
 |---|---|
-| **[v1.2.1](https://github.com/Dark-Sky07/Tin-Tin/releases/tag/v1.2.1)** ⭐ | صفحهٔ اصلی حرفه‌ای، تست‌های پایداری مستندات، اولویت کلید صریح بکاپ |
+| **[v1.2.2](https://github.com/Dark-Sky07/Tin-Tin/releases/tag/v1.2.2)** ⭐ | نصب‌کنندهٔ یک‌دستوری (systemd/Docker)، آپگرید ایمن، راهنمای نصب و ۹ تست نصب |
+| [v1.2.1](https://github.com/Dark-Sky07/Tin-Tin/releases/tag/v1.2.1) | صفحهٔ اصلی حرفه‌ای، تست‌های پایداری مستندات، رفع دو هشدار CodeQL |
 | [v1.2.0](https://github.com/Dark-Sky07/Tin-Tin/releases/tag/v1.2.0) | سلامت و عیب‌یابی، CI چندنسخه‌ای، گردش‌کار امنیتی، الگوی رسمی ریلیز، مجوز اختصاصی |
 | [v1.1.0](https://github.com/Dark-Sky07/Tin-Tin/releases/tag/v1.1.0) | تسویهٔ اتمی، ماشین حالت سفارش، رسید دستی با ممیزی، بازنویسی درگاه‌ها و پنل‌ها، کنسول کامل، بکاپ رمزنگاری‌شده |
 | [v1.0.0](https://github.com/Dark-Sky07/Tin-Tin/releases/tag/v1.0.0) | نسخهٔ پایه |
