@@ -23,3 +23,4 @@ vendor-keys/
 htmlcov/
 data/
 *.tntbak
+google_drive/
