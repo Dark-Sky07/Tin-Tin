@@ -184,6 +184,28 @@ class PanelHTTPTests(unittest.TestCase):
             self.assertNotIn("وجود ندارد", body)
         self.loop.run_until_complete(scenario())
 
+
+    def test_failed_login_never_logs_the_supplied_password(self):
+        """Regression for a CodeQL high-severity finding: keep the password out of logs.
+
+        aiohttp's test utilities silence the app's loggers, so we capture what the
+        handler passes to ``log.warning`` directly instead of reading log output.
+        """
+        from unittest.mock import patch
+
+        async def scenario():
+            await self._start()
+            with patch.object(web_admin.log, "warning") as fake_warning:
+                await self.client.post("/admin/login",
+                                       data={"username": self.USERNAME,
+                                             "password": "Leak-Me-Please-42"},
+                                       allow_redirects=False)
+            self.assertTrue(fake_warning.called, "a failed login must be logged")
+            rendered = repr(fake_warning.call_args)
+            self.assertNotIn("Leak-Me-Please-42", rendered, "the password must never be logged")
+            self.assertIn("wrong password", rendered)
+        self.loop.run_until_complete(scenario())
+
     def test_cookie_is_httponly_and_scoped(self):
         async def scenario():
             resp = await self.login()

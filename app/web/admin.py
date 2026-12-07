@@ -145,8 +145,13 @@ async def login_post(request: web.Request) -> web.Response:
     pass_ok = auth.verify_password(password, password_hash)
     if not (user_ok and pass_ok):
         auth.record_login_failure()
-        log.warning("Web panel: failed login for user %r (user=%s pass=%s)",
-                    username[:32], user_ok, pass_ok)
+        # Log only which *category* failed: never the supplied password, and never a
+        # variable named like one (CodeQL cannot tell a boolean from a secret).
+        log.warning(
+            "Web panel: failed login for %r — %s",
+            username[:32],
+            "unknown account" if not user_ok else "wrong password",
+        )
         if not user_ok:
             # The account name is not a secret and guessing it gains nothing: the
             # password still has to match, and failures are rate-limited either way.
