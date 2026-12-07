@@ -304,11 +304,32 @@ class License(Base):
 # Engine / Session
 # ═══════════════════════════════════════════════════════════
 
+IS_SQLITE = "sqlite" in settings.DATABASE_URL
+
+
+def _sqlite_on_connect(dbapi_connection, _record) -> None:
+    """SQLite ships with foreign keys OFF; without this every REFERENCES is decorative.
+
+    Enforcing them turns a class of silent corruption (configs pointing at deleted
+    users, orders whose payment vanished) into an error at write time.
+    """
+    cursor = dbapi_connection.cursor()
+    try:
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.execute("PRAGMA busy_timeout=20000")   # wait for a competing writer
+        cursor.execute("PRAGMA journal_mode=WAL")     # readers no longer block the bot
+    finally:
+        cursor.close()
+
+
 engine = create_engine(
     settings.DATABASE_URL,
     echo=False,
-    connect_args={"check_same_thread": False} if "sqlite" in settings.DATABASE_URL else {},
+    connect_args={"check_same_thread": False, "timeout": 20} if IS_SQLITE else {},
 )
+if IS_SQLITE:
+    from sqlalchemy import event
+    event.listen(engine, "connect", _sqlite_on_connect)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, expire_on_commit=False, bind=engine)
 
 

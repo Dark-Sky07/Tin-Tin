@@ -180,7 +180,7 @@ def page(*, title: str, body: str, active: str = "", user: str = "", csrf: str =
         for href, icon, label in NAV
     )
     flash_html = "".join(
-        f'<div class="flash {kind}">{E(text)}</div>' for kind, text in (flashes or [])
+        f'<div class="flash {E(str(kind))}">{E(str(text))}</div>' for kind, text in (flashes or [])
     )
     return f"""<!doctype html>
 <html lang="fa" dir="rtl"><head>

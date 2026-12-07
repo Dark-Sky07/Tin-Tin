@@ -171,7 +171,12 @@ def compensate_order(order_id: int, reason: str = "") -> bool:
         if not payment or not user:
             db.rollback()
             return False
-        user.balance = (user.balance or 0) + payment.amount
+        # Atomic credit: a refund raced with another credit must not lose the increment.
+        db.execute(
+            update(User)
+            .where(User.telegram_id == user.telegram_id)
+            .values(balance=User.balance + payment.amount)
+        )
         db.add(Transaction(
             user_id=user.telegram_id, amount=payment.amount, type="refund",
             description=f"عودت وجه سفارش ناموفق #{order.id}: {(reason or '')[:120]}",

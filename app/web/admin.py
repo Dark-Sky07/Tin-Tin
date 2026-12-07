@@ -15,6 +15,7 @@ nothing extra to run or expose.
 """
 from __future__ import annotations
 
+import asyncio
 import hmac
 import logging
 from datetime import datetime, timedelta, timezone
@@ -154,6 +155,15 @@ def _html(text: str, status: int = 200) -> web.Response:
     return web.Response(text=text, content_type="text/html", status=status,
                         headers={"Cache-Control": "no-store",
                                  "Referrer-Policy": "no-referrer", **_frame_headers()})
+
+
+def _path_int(request: web.Request, key: str) -> int:
+    """Parse a numeric path segment; a non-numeric id is a client error, never a 500."""
+    raw = request.match_info.get(key, "")
+    if not str(raw).isdigit():
+        raise web.HTTPNotFound(text=error_page(404, "شناسهٔ درخواستی معتبر نیست."),
+                               content_type="text/html")
+    return int(raw)
 
 
 def _q(request: web.Request) -> dict[str, str]:
@@ -436,7 +446,7 @@ async def payments(request: web.Request) -> web.Response:
 async def payment_action(request: web.Request) -> web.Response:
     """Approve / reject a payment from the web panel (same code path as the bot)."""
     session = _session(request)
-    pid = int(request.match_info["pid"])
+    pid = _path_int(request, "pid")
     action = request.match_info["action"]
     admin_id = sorted(settings.admin_ids)[0] if settings.admin_ids else 0
 
@@ -446,7 +456,7 @@ async def payment_action(request: web.Request) -> web.Response:
 
         # No ref_number here on purpose: manual receipts keep their ref in extra["manual_ref"]
         # so a web approval never collides with the gateway (gateway, provider_ref) unique index.
-        result = confirm_payment(pid, reviewed_by=admin_id)
+        result = await asyncio.to_thread(confirm_payment, pid, reviewed_by=admin_id)
         if not result.changed:
             return _redirect("/admin/payments", "err", result.message or "تأیید انجام نشد.")
         bot = request.app.get("tintin_bot")
@@ -462,7 +472,7 @@ async def payment_action(request: web.Request) -> web.Response:
     reason = str(form.get("reason", "")).strip() or "رد از پنل وب"
     from app.services.receipts import reject_payment
 
-    ok, msg, uid = reject_payment(pid, admin_id, reason)
+    ok, msg, uid = await asyncio.to_thread(reject_payment, pid, admin_id, reason)
     bot = request.app.get("tintin_bot")
     if ok and bot is not None and uid:
         try:
@@ -538,12 +548,12 @@ async def orders(request: web.Request) -> web.Response:
 
 
 async def order_action(request: web.Request) -> web.Response:
-    oid = int(request.match_info["oid"])
+    oid = _path_int(request, "oid")
     action = request.match_info["action"]
     if action == "retry":
         from app.services.orders import provision_order, retry_order
 
-        if not retry_order(oid):
+        if not await asyncio.to_thread(retry_order, oid):
             return _redirect("/admin/orders", "err", f"سفارش #{oid} قابل تلاش مجدد نیست.")
         result = await provision_order(oid)
         bot = request.app.get("tintin_bot")
@@ -556,7 +566,7 @@ async def order_action(request: web.Request) -> web.Response:
 
     from app.services.orders import compensate_order
 
-    ok = compensate_order(oid, reason="refund from web panel")
+    ok = await asyncio.to_thread(compensate_order, oid, reason="refund from web panel")
     return _redirect("/admin/orders", "ok" if ok else "err",
                      f"سفارش #{oid} به کیف پول عودت شد." if ok else "عودت انجام نشد (وضعیت اجازه نمی‌دهد).")
 
@@ -735,7 +745,7 @@ async def plan_create(request: web.Request) -> web.Response:
 
 
 async def plan_update(request: web.Request) -> web.Response:
-    pid = int(request.match_info["pid"])
+    pid = _path_int(request, "pid")
     form = await request.post()
     db = SessionLocal()
     try:
@@ -950,7 +960,9 @@ async def health(request: web.Request) -> web.Response:
     session = _session(request)
     from app.services.health import build_report
 
-    report = build_report()
+    # build_report() opens the DB synchronously; running it inline would freeze the
+    # whole event loop (and with it the bot) for the duration of every probe.
+    report = await asyncio.to_thread(build_report)
     worst = report.worst
     icon = {"ok": "✅", "warn": "⚠️", "fail": "❌"}
     checks = "".join(
@@ -979,7 +991,7 @@ async def health(request: web.Request) -> web.Response:
 async def health_json(request: web.Request) -> web.Response:
     from app.services.health import build_report
 
-    report = build_report()
+    report = await asyncio.to_thread(build_report)
     payload = {"version": settings.VERSION, "worst": report.worst, **report.as_dict()}
     return web.json_response(payload, headers={"Cache-Control": "no-store"})
 

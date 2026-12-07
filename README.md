@@ -9,7 +9,7 @@
 
 <h1 align="center">TinTin VPN Bot</h1>
 
-<p align="center"><sub>v1.3.0</sub></p>
+<p align="center"><sub>v1.3.1</sub></p>
 
 <p align="center">
   <b>فروشگاه VPN تلگرامیِ خودمیزبان — پرداخت، ساخت سرویس و تحویل، همه خودکار.</b><br>
@@ -22,7 +22,7 @@
   <a href="https://github.com/Dark-Sky07/Tin-Tin/actions/workflows/ci.yml"><img alt="ci" src="https://img.shields.io/github/actions/workflow/status/Dark-Sky07/Tin-Tin/ci.yml?branch=main&style=for-the-badge&label=tests&color=brightgreen"></a>
   <a href="https://github.com/Dark-Sky07/Tin-Tin/actions/workflows/security.yml"><img alt="security" src="https://img.shields.io/github/actions/workflow/status/Dark-Sky07/Tin-Tin/security.yml?branch=main&style=for-the-badge&label=security&color=blue"></a>
   <img alt="python" src="https://img.shields.io/badge/python-3.11%20%7C%203.12-3776AB?style=for-the-badge&logo=python&logoColor=white">
-  <img alt="tests" src="https://img.shields.io/badge/tests-181%20passing-brightgreen?style=for-the-badge">
+  <img alt="tests" src="https://img.shields.io/badge/tests-187%20passing-brightgreen?style=for-the-badge">
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-proprietary-red?style=for-the-badge"></a>
 </p>
 
@@ -368,6 +368,8 @@ flowchart LR
 | **پیام حاوی رمز** | در گروه فوراً حذف می‌شود و فقط در پیوی ثبت می‌شود |
 | **لاگ‌ها** | `install_log_redaction()` + غیرفعال‌سازی لاگ query string در `httpx` |
 | **تسویهٔ پرداخت** | استعلام مستقیم از API + قفل اتمی + ایندکس یکتا + بررسی مبلغ |
+| **موجودی کیف پول** | افزایش/کاهش فقط با `UPDATE ... SET balance = balance + :amt` در دیتابیس — بدون خواندن-نوشتن در پایتون |
+| **یکپارچگی دیتابیس** | `PRAGMA foreign_keys=ON` + حالت WAL + `busy_timeout` روی هر اتصال؛ بازیابی بکاپ فایل‌های `-wal`/`-shm` قدیمی را پاک می‌کند |
 | **نرخ درخواست** | ۶ درخواست/۲ثانیه برای هر کاربر؛ معافیت بررسی پرداخت و مدیران |
 | **پنل وب** | پیش‌فرض خاموش، `scrypt` + کوکی امضاشده، CSRF اجباری، قفل پس از ۸ خطا، بدون نمایش هیچ راز |
 | **پنل وب (احراز هویت)** | سشن بدون وضعیت در دیتابیس، اما **قابل ابطال**: امضای کوکی به هش رمز فعلی گره خورده و تغییر رمز همهچیز را باطل میکند |
@@ -437,7 +439,7 @@ python -m app.tools.doctor --json   # خروجی ماشین‌خوان برای 
 ```bash
 python -m compileall -q app alembic tests
 python -m pyflakes app
-python -m unittest discover -s tests -t .     # 181 تست
+python -m unittest discover -s tests -t .     # 187 تست
 python -m alembic current                     # انتظار: 0004_orders
 ```
 
@@ -475,7 +477,8 @@ app/
 
 | نسخه | سرخط |
 |---|---|
-| **[v1.3.0](https://github.com/Dark-Sky07/Tin-Tin/releases/tag/v1.3.0)** ⭐ | **پنل مدیریت وب کامل** (ورود امن، پرداخت/سفارش/کاربر/پلن، ویرایش تنظیمات، سلامت) با ۴۲ تست امنیتی |
+| **[v1.3.1](https://github.com/Dark-Sky07/Tin-Tin/releases/tag/v1.3.1)** ⭐ | **بازبینی کامل امنیت/پایداری**: رفع گم‌شدن موجودی در رقابت، کلیدهای خارجی و WAL برای SQLite، بازیابی امن بکاپ، خارج‌کردن SQL از حلقهٔ رویداد |
+| [v1.3.0](https://github.com/Dark-Sky07/Tin-Tin/releases/tag/v1.3.0) | **پنل مدیریت وب کامل** (ورود امن، پرداخت/سفارش/کاربر/پلن، ویرایش تنظیمات، سلامت) با ۴۲ تست امنیتی |
 | [v1.2.2](https://github.com/Dark-Sky07/Tin-Tin/releases/tag/v1.2.2) | نصب‌کنندهٔ یک‌دستوری (systemd/Docker)، آپگرید ایمن، راهنمای نصب و ۹ تست نصب |
 | [v1.2.1](https://github.com/Dark-Sky07/Tin-Tin/releases/tag/v1.2.1) | صفحهٔ اصلی حرفه‌ای، تست‌های پایداری مستندات، رفع دو هشدار CodeQL |
 | [v1.2.0](https://github.com/Dark-Sky07/Tin-Tin/releases/tag/v1.2.0) | سلامت و عیب‌یابی، CI چندنسخه‌ای، گردش‌کار امنیتی، الگوی رسمی ریلیز، مجوز اختصاصی |

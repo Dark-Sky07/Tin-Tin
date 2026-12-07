@@ -88,8 +88,8 @@ async def job_expiry_and_autorenew(context) -> None:
                 "برای جلوگیری از قطعی، از دکمه زیر تمدید کنید.",
                 parse_mode="HTML", reply_markup=kb,
             )
-        except Exception:
-            pass
+        except Exception as exc:      # expired/blocked chat
+            log.info("expiry reminder to %s failed: %s", uid, exc)
 
     for cid in autorenew_ids:
         await _auto_renew_config(context.bot, cid)
@@ -145,8 +145,8 @@ async def _auto_renew_config(bot, config_id: int) -> None:
                 f"({format_toman(bal)} از {format_toman(quote.final_price)}) انجام نشد. کیف پول را شارژ کنید.",
                 parse_mode="HTML",
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            log.info("auto-renew insufficient-balance notice to %s failed: %s", uid, exc)
         db = SessionLocal()
         try:
             row = db.get(UserConfig, config_id)
@@ -167,8 +167,8 @@ async def _auto_renew_config(bot, config_id: int) -> None:
             await deliver_order_if_needed(bot, settle.order_id)
         try:
             await bot.send_message(uid, f"🤖 تمدید خودکار از کیف پول انجام شد ({format_toman(quote.final_price)}).")
-        except Exception:
-            pass
+        except Exception as exc:
+            log.warning("auto-renew success notice to %s failed: %s", uid, exc)
 
 
 async def job_daily_backup(context) -> None:

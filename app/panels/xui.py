@@ -137,6 +137,7 @@ class XuiAdapter(PanelAdapter):
                 elif isinstance(obj, dict):
                     self._csrf_token = obj.get("token") or obj.get("csrfToken") or obj.get("csrf_token")
         except Exception:
+            # Body was not the token envelope; _csrf_token simply stays empty.
             pass
         return self._csrf_token
 
@@ -202,6 +203,7 @@ class XuiAdapter(PanelAdapter):
                 data = obj
                 self._settings_cache = (now, data)
         except Exception:
+            # Caching is optional - the caller uses the returned data either way.
             pass
         return data
 
@@ -300,6 +302,7 @@ class XuiAdapter(PanelAdapter):
                     if isinstance(val, list):
                         return [str(x) for x in val if x]
         except Exception:
+            # No subscription links on this inbound.
             pass
         return []
 
@@ -575,7 +578,8 @@ class XuiAdapter(PanelAdapter):
         for ib in inbounds:
             try:
                 s = json.loads(ib.get("settings") or "{}")
-            except Exception:
+            except Exception as exc:
+                logger.warning("inbound %s has unparseable settings: %s", ib.get("id"), exc)
                 continue
             for cl in s.get("clients") or []:
                 if isinstance(cl, dict) and cl.get("email") == username:
@@ -597,8 +601,8 @@ class XuiAdapter(PanelAdapter):
                 total = max(int(t.get("total") or 0) for t in items)
                 exp_ms = max(int(t.get("expiryTime") or 0) for t in items)
                 enable = any(bool(t.get("enable", True)) for t in items)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning("3x-ui traffic record for %s unreadable: %s", username, exc)
         if not total:
             total = max(int(cl.get("totalGB") or 0) for _, cl in matches)
         if not exp_ms:
@@ -662,7 +666,8 @@ class XuiAdapter(PanelAdapter):
                         continue
                     try:
                         s = json.loads(ib.get("settings") or "{}")
-                    except Exception:
+                    except Exception as exc:
+                        logger.warning("inbound %s has unparseable settings: %s", ib.get("id"), exc)
                         continue
                     for cl in s.get("clients") or []:
                         if isinstance(cl, dict) and cl.get("email") == username:
@@ -689,7 +694,8 @@ class XuiAdapter(PanelAdapter):
                 continue
             try:
                 s = json.loads(ib.get("settings") or "{}")
-            except Exception:
+            except Exception as exc:
+                logger.warning("inbound %s has unparseable settings: %s", ib.get("id"), exc)
                 continue
             for cl in s.get("clients") or []:
                 if isinstance(cl, dict) and cl.get("email") == username:

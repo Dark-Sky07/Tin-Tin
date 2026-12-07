@@ -444,8 +444,8 @@ async def admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             if ok and uid:
                 try:
                     await context.bot.send_message(uid, f"✅ تیکت #{tid} توسط پشتیبانی بسته شد.")
-                except Exception:
-                    pass
+                except Exception as exc:      # user blocked the bot / chat gone
+                    log.info("ticket-close DM to %s failed: %s", uid, exc)
             await _show_tickets(q)
         elif data == "adm:license":
             await _show_license(q, update.effective_chat.type == "private")
@@ -627,8 +627,8 @@ async def _show_payment_detail(q, pid: int):
                 await q.message.delete()
                 await q.message.chat.send_document(info["file_id"], caption=text[:1024], parse_mode="HTML", reply_markup=kb)
             return
-        except Exception:
-            pass
+        except Exception as exc:      # file_id expired or unreadable: fall back to text
+            log.warning("sending receipt as document failed, using text: %s", exc)
     await _edit(q, text, reply_markup=kb)
 
 
@@ -643,8 +643,8 @@ async def _do_reject(q, context, admin_id: int, pid: int, reason: str):
                 "اگر وجهی واریز کرده‌اید، از بخش پشتیبانی پیام دهید تا بررسی و عودت شود.",
                 parse_mode="HTML",
             )
-        except Exception:
-            pass
+        except Exception as exc:      # notification is best effort, the verdict still shows
+            log.info("payment %s verdict DM to user failed: %s", pid, exc)
     out = f"{'✅' if ok else '⚠️'} {esc(msg)}"
     if q is not None and q.message:
         await q.message.reply_text(out, parse_mode="HTML", reply_markup=back_kb("adm:payments"))
@@ -1308,8 +1308,8 @@ async def admin_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool
         if ok and uid:
             try:
                 await context.bot.send_message(uid, f"💬 <b>پاسخ پشتیبانی به تیکت #{tid}:</b>\n\n{esc(text[:2000])}", parse_mode="HTML")
-            except Exception:
-                pass
+            except Exception as exc:
+                log.info("ticket-reply DM to %s failed: %s", uid, exc)
         await msg.reply_text("✅ پاسخ ارسال شد." if ok else msg_out, reply_markup=back_kb(f"adm:tview:{tid}"))
         return True
 
@@ -1330,9 +1330,18 @@ async def admin_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool
             if not u:
                 await msg.reply_text("کاربر یافت نشد.")
                 return True
-            new_bal = max(0.0, (u.balance or 0.0) + delta)
-            actual = new_bal - (u.balance or 0.0)
-            u.balance = new_bal
+            before = u.balance or 0.0
+            from sqlalchemy import func as _func
+            from sqlalchemy import update as _update
+            # Clamp inside the statement so a concurrent credit is neither lost nor negated.
+            db.execute(
+                _update(User)
+                .where(User.telegram_id == uid_adj)
+                .values(balance=_func.max(0.0, User.balance + delta))
+            )
+            db.commit()
+            db.refresh(u)
+            actual = u.balance - before
             db.add(Transaction(
                 user_id=uid_adj, amount=actual, type="admin_adjust",
                 description=f"تغییر موجودی توسط مدیر {admin_id}", created_at=_now(),
@@ -1664,5 +1673,5 @@ async def _run_broadcast(bot, admin_id: int, draft: dict):
             f"کل: {len(ids)}",
             parse_mode="HTML",
         )
-    except Exception:
-        pass
+    except Exception as exc:      # summary chat may be gone
+        log.info("broadcast summary message failed: %s", exc)

@@ -56,8 +56,8 @@ async def error_handler(update, context):
     try:
         if update and update.effective_message:
             await update.effective_message.reply_text("⚠️ خطای موقتی رخ داد؛ لطفاً دوباره تلاش کنید یا /start بزنید.")
-    except Exception:
-        pass
+    except Exception as reply_exc:
+        log.debug("could not notify user about the failure: %s", reply_exc)
 
 
 async def cancel_command(update: Update, context: ContextTypes.DEFAULT_TYPE):

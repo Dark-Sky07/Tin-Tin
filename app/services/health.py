@@ -123,6 +123,7 @@ def _check_database(report: HealthReport) -> None:
         finally:
             _db.close()
     except Exception:
+        # Diagnostics only: fall back to the configured URL above.
         pass
     if url.startswith("sqlite+memory") or ":memory:" in url:
         report.add("دیتابیس", WARN, "دیتابیس در حافظه (داده‌ها پایدار نیستند)")
