@@ -158,6 +158,32 @@ class PanelHTTPTests(unittest.TestCase):
             self.assertNotIn(auth.COOKIE_NAME, resp.cookies)
         self.loop.run_until_complete(scenario())
 
+
+    def test_wrong_username_says_so_and_shows_the_real_name(self):
+        async def scenario():
+            await self._start()
+            resp = await self.client.post("/admin/login",
+                                          data={"username": "Admin", "password": self.PASSWORD},
+                                          allow_redirects=False)
+            # "Admin" != "webadmin": the account name is case-sensitive
+            self.assertEqual(resp.status, 401)
+            body = await resp.text()
+            self.assertIn("نام کاربری", body)
+            self.assertIn(self.USERNAME, body, "the page should show the real account name")
+        self.loop.run_until_complete(scenario())
+
+    def test_wrong_password_says_password_not_username(self):
+        async def scenario():
+            await self._start()
+            resp = await self.client.post("/admin/login",
+                                          data={"username": self.USERNAME, "password": "wrong-pass-1"},
+                                          allow_redirects=False)
+            self.assertEqual(resp.status, 401)
+            body = await resp.text()
+            self.assertIn("رمز عبور درست نیست", body)
+            self.assertNotIn("وجود ندارد", body)
+        self.loop.run_until_complete(scenario())
+
     def test_cookie_is_httponly_and_scoped(self):
         async def scenario():
             resp = await self.login()
