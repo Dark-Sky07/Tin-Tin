@@ -38,8 +38,10 @@ from app.database import (  # noqa: E402
 from app.web import admin as web_admin  # noqa: E402
 from app.web import auth  # noqa: E402
 
-USERNAME = "admin"
-PASSWORD = "Demo1234567"  # letters+digits only: no bidi surprises, no lookalikes
+# Fixed demo credentials: letters+digits only, so RTL rendering cannot reorder them.
+# Operators can override the password without editing the file; it is never logged.
+USERNAME = os.environ.get("DEMO_USER", "admin")
+PASSWORD = os.environ.get("DEMO_PASSWORD", "Demo1234567")
 
 
 def seed() -> None:
@@ -111,7 +113,10 @@ def main() -> None:
     assert auth.verify_password(PASSWORD, stored_hash), "demo credentials are broken!"
 
     port = int(os.environ["PORT"])
-    print(f"DEMO READY  user={USERNAME}  password={PASSWORD}  ->  http://0.0.0.0:{port}/", flush=True)
+    # Never print the credential itself: INSTALL documents the default and any override
+    # is chosen by whoever started the process.
+    source = "overridden by DEMO_PASSWORD" if "DEMO_PASSWORD" in os.environ else "default (see docs/INSTALL.md)"
+    print(f"DEMO READY  user={USERNAME}  password={source}  ->  http://0.0.0.0:{port}/", flush=True)
     web.run_app(build_app(), host="0.0.0.0", port=port, access_log=None,
                 print=lambda *a, **k: None)
 
