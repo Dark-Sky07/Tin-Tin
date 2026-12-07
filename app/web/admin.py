@@ -933,9 +933,17 @@ async def health_json(request: web.Request) -> web.Response:
 
 
 # ───────────────────────────────────────────── registration ─────────────────────────────────
+async def root_redirect(request: web.Request) -> web.Response:
+    """"/" is the address people type first; send them to the panel, not a bare 404."""
+    raise web.HTTPFound("/admin")
+
+
 def register(app: web.Application) -> None:
     """Attach the panel (middleware + routes) to the shared aiohttp application."""
     app.middlewares.append(auth_middleware)
+    # Only the exact root is redirected: /healthz and /callback/* keep their own handlers,
+    # and any other unknown path still 404s (a catch-all would hide typos and confuse gateways).
+    app.router.add_get("/", root_redirect)
     app.router.add_get("/admin/login", login_get)
     app.router.add_post("/admin/login", login_post)
     app.router.add_get("/admin/setup", setup_get)
