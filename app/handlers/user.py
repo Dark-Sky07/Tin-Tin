@@ -138,8 +138,8 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if _rate_limited(uid) and not data.startswith(("pay:check:", "pay:baldopay:", "adm:")) and not is_admin(uid):
         try:
             await q.answer("⏳ کمی آرام‌تر! لطفاً چند لحظه بعد دوباره تلاش کنید.", show_alert=False)
-        except Exception:
-            pass
+        except Exception as exc:      # stale callback query, nothing to notify
+            log.debug("rate-limit notice failed: %s", exc)
         return
     await q.answer()
     clear_user_state(context)
@@ -633,8 +633,8 @@ async def notify_settled_payment(bot, payment_id: int, settle: SettleResult):
                     settle.user_id,
                     f"✅ پرداخت سفارش #{payment_id} تأیید شد.\n{res.message}",
                 )
-            except Exception:
-                pass
+            except Exception as exc:
+                log.warning("payment %s confirmation DM to %s failed: %s", payment_id, settle.user_id, exc)
             if not res.ok:
                 await _notify_admins_order_issue(bot, settle.order_id, payment_id, res.message)
     else:
@@ -644,8 +644,8 @@ async def notify_settled_payment(bot, payment_id: int, settle: SettleResult):
                 f"✅ پرداخت شما با موفقیت تأیید شد و مبلغ <b>{format_toman(_payment_amount(payment_id))}</b> به کیف پول شما اضافه شد.",
                 parse_mode="HTML",
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            log.warning("wallet top-up notice to %s failed: %s", settle.user_id, exc)
 
 
 async def _notify_admins_order_issue(bot, order_id: int, payment_id: int, message: str):
@@ -657,8 +657,8 @@ async def _notify_admins_order_issue(bot, order_id: int, payment_id: int, messag
                 f"⚠️ پرداخت #{payment_id} تأیید شد اما تحویل سفارش #{order_id} نیازمند بررسی است:\n{esc(message[:300])}",
                 parse_mode="HTML", reply_markup=kb,
             )
-        except Exception:
-            pass
+        except Exception as exc:
+            log.warning("order-issue alert to admin %s failed: %s", aid, exc)
 
 
 def _payment_amount(payment_id: int) -> float:

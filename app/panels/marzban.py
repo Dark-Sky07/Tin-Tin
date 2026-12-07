@@ -47,6 +47,7 @@ def _detail_text(resp: httpx.Response) -> str:
                 return "; ".join(str(x.get("msg", x)) if isinstance(x, dict) else str(x) for x in d)
             return str(d)
     except Exception:
+        # Body was not the expected JSON shape - fall back to the raw text below.
         pass
     return resp.text[:250]
 

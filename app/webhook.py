@@ -59,6 +59,7 @@ async def _request_data(request: web.Request, raw: bytes) -> dict[str, Any]:
                     if isinstance(v, str):
                         data[k] = v
             except Exception:
+                # Not form-encoded (e.g. JSON IPN) - the caller re-parses the raw body.
                 pass
     return data
 

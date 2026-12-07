@@ -17,6 +17,56 @@ from app.utils.security import redact
 log = logging.getLogger(__name__)
 
 
+def add_balance(
+    telegram_id: int,
+    amount: float,
+    *,
+    type_: str = "charge",
+    description: str = "",
+    db=None,
+) -> float | None:
+    """Credit/debit a wallet atomically and record the ledger entry.
+
+    ``UPDATE users SET balance = balance + :amount`` runs in the database, so two
+    concurrent credits can never overwrite each other (the classic read-modify-write
+    lost update). Pass an open session to make it part of a larger transaction;
+    otherwise it commits on its own. Returns the new balance, or ``None`` if the user
+    does not exist (and, for negative amounts, if the balance would go below zero).
+    """
+    from datetime import datetime as _dt
+    from datetime import timezone as _tz
+
+    own_session = db is None
+    session = db or SessionLocal()
+    try:
+        conditions = [User.telegram_id == telegram_id]
+        if amount < 0:
+            conditions.append(User.balance >= -amount)
+        result = session.execute(
+            update(User).where(*conditions).values(balance=User.balance + amount)
+        )
+        if result.rowcount != 1:
+            if own_session:
+                session.rollback()
+            return None
+        if description:
+            session.add(Transaction(
+                user_id=telegram_id, amount=amount, type=type_, description=description,
+                created_at=_dt.now(_tz.utc).replace(tzinfo=None),
+            ))
+        if own_session:
+            session.commit()
+        return session.query(User.balance).filter(User.telegram_id == telegram_id).scalar()
+    except Exception:
+        if own_session:
+            session.rollback()
+        log.exception("add_balance failed for user %s amount=%s", telegram_id, amount)
+        return None
+    finally:
+        if own_session:
+            session.close()
+
+
 @dataclass
 class SettleResult:
     changed: bool
@@ -277,8 +327,13 @@ def confirm_payment(
                     created_at=now,
                 ))
             else:
-                # Wallet top-up (online OR admin-approved manual top-up)
-                user.balance = (user.balance or 0) + p.amount
+                # Wallet top-up (online OR admin-approved manual top-up).
+                # Atomic increment: a concurrent charge must not be overwritten.
+                db.execute(
+                    update(User)
+                    .where(User.telegram_id == user.telegram_id)
+                    .values(balance=User.balance + p.amount)
+                )
                 db.add(Transaction(
                     user_id=user.telegram_id, amount=p.amount, type="charge",
                     description=f"شارژ کیف پول ({p.gateway}) #{p.id}",
@@ -318,7 +373,11 @@ def confirm_payment(
                     referral_bonus = float(int(p.amount * pct / 100.0))
                     if referral_bonus > 0:
                         referrer_id = referrer.telegram_id
-                        referrer.balance = (referrer.balance or 0) + referral_bonus
+                        db.execute(
+                            update(User)
+                            .where(User.telegram_id == referrer.telegram_id)
+                            .values(balance=User.balance + referral_bonus)
+                        )
                         db.add(Transaction(
                             user_id=referrer.telegram_id, amount=referral_bonus, type="referral",
                             description=f"پاداش معرفی از خرید کاربر {user.telegram_id} (پرداخت #{p.id})",

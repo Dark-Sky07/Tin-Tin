@@ -124,3 +124,36 @@ class BackupTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WalRestoreTests(unittest.TestCase):
+    """A restored DB must not be corrupted by a stale WAL left over from the old file."""
+
+    def test_restore_discards_stale_wal_sidecars(self):
+        import os
+
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "app.db"
+            conn = sqlite3.connect(target)
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("CREATE TABLE t (x INTEGER)")
+            conn.execute("INSERT INTO t VALUES (1)")
+            conn.commit()
+            conn.close()
+            # A stale log survives next to the live database, as it does after a crash.
+            wal = Path(str(target) + "-wal")
+            wal.write_bytes(b"stale-pages")
+            sidecar = Path(str(target) + "-shm")
+            sidecar.write_bytes(b"stale-index")
+
+            backup, _ = create_encrypted_backup(target, passphrase="k" * 20)
+            restore_encrypted_backup(backup.getvalue(), target, passphrase="k" * 20)
+
+            self.assertFalse(os.path.exists(wal), "stale -wal must be removed on restore")
+            self.assertFalse(os.path.exists(sidecar), "stale -shm must be removed on restore")
+            check = sqlite3.connect(target)
+            try:
+                self.assertEqual(check.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+                self.assertEqual(check.execute("SELECT COUNT(*) FROM t").fetchone()[0], 1)
+            finally:
+                check.close()

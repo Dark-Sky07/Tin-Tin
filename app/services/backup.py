@@ -70,12 +70,34 @@ def _backup_fernet(passphrase: str | None = None) -> Fernet:
     return Fernet(base64.urlsafe_b64encode(derived))
 
 
+def _clear_sidecars(path: Path) -> None:
+    """Drop -wal / -shm / -journal next to a database file.
+
+    The app runs SQLite in WAL mode, where the main file can lag behind the log.
+    Replacing the main file while a stale log survives lets SQLite replay old pages
+    on top of the new file, which silently corrupts the restored database.
+    """
+    for suffix in ("-wal", "-shm", "-journal"):
+        side = Path(str(path) + suffix)
+        try:
+            side.unlink(missing_ok=True)
+        except OSError as exc:          # pragma: no cover - filesystem specific
+            log.warning("could not remove %s: %s", side, exc)
+
+
 def dump_sqlite_bytes(db_path: Path | None = None) -> bytes:
     """Consistent online snapshot using sqlite3.Connection.backup (WAL-safe)."""
     src_path = str(db_path or _sqlite_path())
     if not os.path.exists(src_path):
         raise FileNotFoundError(f"Database file not found: {src_path}")
-    src = sqlite3.connect(f"file:{src_path}?mode=ro", uri=True, timeout=30)
+    try:
+        src = sqlite3.connect(f"file:{src_path}?mode=ro", uri=True, timeout=30)
+        src.execute("SELECT count(*) FROM sqlite_master").fetchone()
+    except sqlite3.OperationalError as exc:
+        # In WAL mode a read-only connection still needs to create -shm; if that is
+        # impossible (read-only directory) retry read-write so backups keep working.
+        log.warning("read-only snapshot unavailable (%s); retrying read-write", exc)
+        src = sqlite3.connect(src_path, timeout=30)
     mem = sqlite3.connect(":memory:")
     try:
         src.backup(mem)
@@ -155,7 +177,9 @@ def restore_encrypted_backup(encrypted: bytes, target_path: Path | None = None, 
         if target.exists():
             safety = target.with_suffix(target.suffix + ".before_restore")
             safety.write_bytes(target.read_bytes())
+        _clear_sidecars(target)
         os.replace(tmp_path, target)
+        _clear_sidecars(target)
         try:
             os.chmod(target, 0o600)
         except OSError:

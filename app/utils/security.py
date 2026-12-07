@@ -72,6 +72,7 @@ class SecretCipher:
             if len(base64.urlsafe_b64decode(candidate)) == 32:
                 return candidate
         except Exception:
+            # Not already a Fernet key - fall through to HKDF derivation.
             pass
         digest = hashlib.sha256(raw.encode("utf-8")).digest()
         return base64.urlsafe_b64encode(digest)
@@ -200,6 +201,8 @@ class RedactingFilter(logging.Filter):
             try:
                 exc.args = (redact(" ".join(str(a) for a in exc.args)),)
             except Exception:
+                # Some exception types refuse attribute writes (e.g. frozen).
+                # Never let log redaction itself break logging.
                 pass
         return True
 
