@@ -35,6 +35,7 @@ async def post_init(app: Application):
     webhook = PaymentWebhookServer(
         on_settled=lambda pid, settle: notify_settled_payment(app.bot, pid, settle)
     )
+    webhook.set_bot(app.bot)
     app.bot_data["webhook_server"] = webhook
     if settings.CALLBACK_ENABLED:
         started = await webhook.start()

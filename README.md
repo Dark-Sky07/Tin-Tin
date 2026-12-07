@@ -9,7 +9,7 @@
 
 <h1 align="center">TinTin VPN Bot</h1>
 
-<p align="center"><sub>v1.2.2</sub></p>
+<p align="center"><sub>v1.3.0</sub></p>
 
 <p align="center">
   <b>فروشگاه VPN تلگرامیِ خودمیزبان — پرداخت، ساخت سرویس و تحویل، همه خودکار.</b><br>
@@ -21,7 +21,7 @@
   <a href="https://github.com/Dark-Sky07/Tin-Tin/actions/workflows/ci.yml"><img alt="ci" src="https://img.shields.io/github/actions/workflow/status/Dark-Sky07/Tin-Tin/ci.yml?branch=main&style=for-the-badge&label=tests&color=brightgreen"></a>
   <a href="https://github.com/Dark-Sky07/Tin-Tin/actions/workflows/security.yml"><img alt="security" src="https://img.shields.io/github/actions/workflow/status/Dark-Sky07/Tin-Tin/security.yml?branch=main&style=for-the-badge&label=security&color=blue"></a>
   <img alt="python" src="https://img.shields.io/badge/python-3.11%20%7C%203.12-3776AB?style=for-the-badge&logo=python&logoColor=white">
-  <img alt="tests" src="https://img.shields.io/badge/tests-126%20passing-brightgreen?style=for-the-badge">
+  <img alt="tests" src="https://img.shields.io/badge/tests-151%20passing-brightgreen?style=for-the-badge">
   <a href="LICENSE"><img alt="license" src="https://img.shields.io/badge/license-proprietary-red?style=for-the-badge"></a>
 </p>
 
@@ -31,6 +31,7 @@
   <a href="#panels">🖥 پنل‌ها</a> ·
   <a href="#gateways">💳 درگاه‌ها</a> ·
   <a href="#admin">🛠 کنسول مدیریت</a> ·
+  <a href="#webpanel">🌐 پنل وب</a> ·
   <a href="#security">🔐 امنیت</a> ·
   <a href="#ops">🧰 استقرار و پایش</a> ·
   <a href="#faq">❓ پرسش‌ها</a>
@@ -302,6 +303,37 @@ journalctl -u tintin-bot -f
 
 ---
 
+<a id="webpanel"></a>
+
+## 🌐 پنل مدیریت وب
+
+یک پنل کاملِ وب که روی همان سرویسِ callback سوار می‌شود (بدون پورت یا دامنهٔ جدا): `https://<PUBLIC_BASE_URL>/admin`.
+پیش‌فرض **خاموش** است و فقط از کنسول تلگرام روشن می‌شود (`تنظیمات ← 🌐 پنل وب مدیریت`).
+
+| ویژگی | جزئیات |
+|---|---|
+| **ورود امن** | نام کاربری + رمز با `scrypt` (`N=2¹⁴`)، کوکی `HttpOnly`/`SameSite=Lax` با عمر ۱۲ ساعت، امضای HMAC-SHA256 |
+| **ابتدای کار** | اگر رمزی تنظیم نشده باشد، هر مسیر پنل به `/admin/setup` می‌رود؛ اولین رمز همان‌جا ساخته می‌شود |
+| **CSRF** | توکن مخصوص هر سشن برای همهٔ POSTها (فرم یا هدر `X-CSRF-Token`)؛ بدون توکن → ۴۰۳ |
+| **ضد حملهٔ رمز** | قفل موقت بعد از ۸ تلاش ناموفق در ۱۵ دقیقه (پیش‌فرض)، همهٔ تلاش‌ها لاگ می‌شوند |
+| **ابطال نشست** | تغییر رمز، همهٔ سشن‌های قبلی را باطل می‌کند (امضا به هش رمز گره خورده است) |
+| **دسترسی‌ها** | `no-store`، `X-Frame-Options: DENY`، `Referrer-Policy: no-referrer`، `noindex` |
+
+| صفحه | کارها |
+|---|---|
+| 📊 داشبورد | درآمد ۲۴ساعت/۷/۳۰ روز، نمودار ۷ روزه، سرشماری کاربر/سرویس، آخرین پرداخت‌ها و سفارش‌ها |
+| 🧾 پرداخت‌ها | فیلتر بر اساس وضعیت، صفحه‌بندی، **تأیید/رد رسید از مرورگر** (همان مسیر اتمی ربات + اعلان تلگرام به کاربر) |
+| 📦 سفارش‌ها | وضعیت‌ها، **تلاش مجدد ساخت** و **عودت به کیف پول** با یک کلیک |
+| 👥 کاربران | جستجو بر اساس شناسه/نام، موجودی، تعداد سرویس، مسدودبودن |
+| 🖥 پنل‌ها | وضعیت هر پنل با اعتبارنامهٔ **ماسک‌شده** (رمز/توکن هرگز به مرورگر نمی‌رود) |
+| 📋 پلن‌ها | ساخت/ویرایش/فعال‌سازی و تغییر قیمت، حجم، مدت، پروتکل |
+| ⚙️ تنظیمات | ویرایش تنظیمات عمومی، **کلید درگاه‌ها فقط به‌صورت «تنظیم شده/خالی»**، روشن/خاموش‌کردن پنل، تغییر رمز |
+| 🩺 سلامت | همان گزارش `doctor` با شمارش ✅/⚠️/❌ و خروجی JSON در `/admin/health.json` |
+
+> **پشت پروکسی معکوس (Nginx/Caddy)** حتماً HTTPS بدهید و هدرها را پاس کنید؛ برای کوکی امن، `PUBLIC_BASE_URL` را با `https://` تنظیم کنید.
+
+---
+
 <a id="security"></a>
 
 ## 🔐 مدل امنیتی
@@ -314,6 +346,7 @@ journalctl -u tintin-bot -f
 | **لاگ‌ها** | `install_log_redaction()` + غیرفعال‌سازی لاگ query string در `httpx` |
 | **تسویهٔ پرداخت** | استعلام مستقیم از API + قفل اتمی + ایندکس یکتا + بررسی مبلغ |
 | **نرخ درخواست** | ۶ درخواست/۲ثانیه برای هر کاربر؛ معافیت بررسی پرداخت و مدیران |
+| **پنل وب** | پیش‌فرض خاموش، `scrypt` + کوکی امضاشده، CSRF اجباری، قفل پس از ۸ خطا، بدون نمایش هیچ راز |
 | **زنجیرهٔ تأمین** | `pip-audit` روی هر push و هفتگی، CodeQL برای Python، اسکن «فایل حساس کامیت‌شده» |
 
 ### ساخت لایسنس (فروشنده)
@@ -379,7 +412,7 @@ python -m app.tools.doctor --json   # خروجی ماشین‌خوان برای 
 ```bash
 python -m compileall -q app alembic tests
 python -m pyflakes app
-python -m unittest discover -s tests -t .     # 126 تست
+python -m unittest discover -s tests -t .     # 151 تست
 python -m alembic current                     # انتظار: 0004_orders
 ```
 
@@ -398,12 +431,13 @@ app/
 ├─ services/      سفارش، تسویه، رسید، تمدید، تیکت، بکاپ، سلامت
 ├─ payments/      درگاه‌های ریالی/رمزارزی/کارت + مدیر درگاه
 ├─ panels/        Marzban · PasarGuard · 3x-ui
+├─ web/           پنل مدیریت وب (auth · templates · admin)
 ├─ tools/         doctor · license_cli
 ├─ utils/         امنیت، QR، کیبورد، متن، نرخ
 └─ webhook.py     Callback server
 ```
 
-تست‌ها شامل: لایسنس fail-closed، رمزنگاری، مهاجرت‌ها، همهٔ درگاه‌ها با fixture، تسویهٔ اتمی/رقابتی، رسید تکراری، ماشین حالت سفارش + بازیابی timeout، تمدید، کد تخفیف، آداپتورهای پنل (مدرن و قدیمی)، بکاپ رمزنگاری‌شده، مسیرهای هندلر و **پایداری انتشار** (هم‌خوانی نسخه/مستندات/CI).
+تست‌ها شامل: لایسنس fail-closed، رمزنگاری، مهاجرت‌ها، همهٔ درگاه‌ها با fixture، تسویهٔ اتمی/رقابتی، رسید تکراری، ماشین حالت سفارش + بازیابی timeout، تمدید، کد تخفیف، آداپتورهای پنل (مدرن و قدیمی)، بکاپ رمزنگاری‌شده، مسیرهای هندلر، **پنل وب** (هش رمز، جعل سشن، CSRF، قفل رمز، مسیرهای مدیریت) و **پایداری انتشار** (هم‌خوانی نسخه/مستندات/CI).
 
 ---
 
@@ -413,7 +447,8 @@ app/
 
 | نسخه | سرخط |
 |---|---|
-| **[v1.2.2](https://github.com/Dark-Sky07/Tin-Tin/releases/tag/v1.2.2)** ⭐ | نصب‌کنندهٔ یک‌دستوری (systemd/Docker)، آپگرید ایمن، راهنمای نصب و ۹ تست نصب |
+| **[v1.3.0](https://github.com/Dark-Sky07/Tin-Tin/releases/tag/v1.3.0)** ⭐ | **پنل مدیریت وب کامل** (ورود امن، پرداخت/سفارش/کاربر/پلن، ویرایش تنظیمات، سلامت) با ۲۵ تست امنیتی |
+| [v1.2.2](https://github.com/Dark-Sky07/Tin-Tin/releases/tag/v1.2.2) | نصب‌کنندهٔ یک‌دستوری (systemd/Docker)، آپگرید ایمن، راهنمای نصب و ۹ تست نصب |
 | [v1.2.1](https://github.com/Dark-Sky07/Tin-Tin/releases/tag/v1.2.1) | صفحهٔ اصلی حرفه‌ای، تست‌های پایداری مستندات، رفع دو هشدار CodeQL |
 | [v1.2.0](https://github.com/Dark-Sky07/Tin-Tin/releases/tag/v1.2.0) | سلامت و عیب‌یابی، CI چندنسخه‌ای، گردش‌کار امنیتی، الگوی رسمی ریلیز، مجوز اختصاصی |
 | [v1.1.0](https://github.com/Dark-Sky07/Tin-Tin/releases/tag/v1.1.0) | تسویهٔ اتمی، ماشین حالت سفارش، رسید دستی با ممیزی، بازنویسی درگاه‌ها و پنل‌ها، کنسول کامل، بکاپ رمزنگاری‌شده |

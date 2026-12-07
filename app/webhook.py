@@ -167,7 +167,21 @@ class PaymentWebhookServer:
         app = web.Application(client_max_size=1024 * 1024)
         app.router.add_get("/healthz", self.healthz)
         app.router.add_route("*", "/callback/{gateway}", self.gateway_callback)
+        # Web admin panel: only active when enabled in the Telegram admin console.
+        if get_setting("web_panel_enabled", "0") == "1":
+            from app.web.admin import register as register_web_panel
+
+            register_web_panel(app)
+            logger.info("Web admin panel enabled at /admin")
         return app
+
+    def set_bot(self, bot) -> None:
+        """Let the admin panel push Telegram notifications after web actions."""
+        self._bot = bot
+
+    @property
+    def bot(self):
+        return getattr(self, "_bot", None)
 
     async def start(self) -> bool:
         if self._runner is not None:
@@ -175,6 +189,9 @@ class PaymentWebhookServer:
         try:
             self._runner = web.AppRunner(self.build_app(), access_log=None)
             await self._runner.setup()
+            for app_obj in (self._runner.app,):
+                if getattr(self, "_bot", None) is not None:
+                    app_obj["tintin_bot"] = self._bot
             self._site = web.TCPSite(self._runner, self.host, self.port)
             await self._site.start()
             logger.info("Payment callback/health server listening on %s:%s", self.host, self.port)
