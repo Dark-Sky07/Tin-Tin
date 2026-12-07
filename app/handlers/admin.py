@@ -482,6 +482,29 @@ async def admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 cur = get_setting(key, "wallet")
                 set_setting(key, "manual" if cur == "wallet" else "wallet")
             await _show_settings(q)
+        elif data == "adm:webtoggle":
+            cur = get_setting("web_panel_enabled", "0") == "1"
+            set_setting("web_panel_enabled", "0" if cur else "1")
+            state = "روشن" if not cur else "خاموش"
+            await q.answer(f"پنل وب {state} شد", show_alert=True)
+            await _show_settings(q)
+        elif data == "adm:webcred":
+            from app.web import auth as web_auth
+
+            _, existing = web_auth.load_credentials()
+            if existing:
+                context.user_data["awaiting_web_cred"] = "reset"
+                prompt = ("🔑 <b>تعیین رمز جدید پنل وب</b>\n\n"
+                          "نام کاربری و رمز جدید را در یک پیام با این قالب بفرستید:\n"
+                          "<code>username رمزفویا</code>\n\n"
+                          "حداقل ۱۰ کاراکتر برای رمز. پیام پس از پردازش حذف می‌شود.")
+            else:
+                context.user_data["awaiting_web_cred"] = "init"
+                prompt = ("🔑 <b>ساخت حساب پنل وب</b>\n\n"
+                          "یک نام کاربری و رمز قوی بفرستید (با فاصله جدا شوند):\n"
+                          "<code>admin YourStrongPass123</code>\n\n"
+                          "پیام پس از پردازش حذف می‌شود.")
+            await q.message.reply_text(prompt, parse_mode="HTML")
         elif data.startswith("adm:setedit:"):
             key = data.split(":")[-1]
             if key not in {k for k, _, _ in SETTINGS_ITEMS}:
@@ -1015,7 +1038,8 @@ async def _show_settings(q):
     lines = ["⚙️ <b>تنظیمات ربات</b>", ""]
     kb = []
     for key, label in toggles:
-        on = get_setting(key, "1") == "1"
+        default = "1" if key in ("card_to_card_enabled", "crypto_enabled") else "1"
+        on = get_setting(key, default) == "1"
         kb.append([InlineKeyboardButton(f"{'✅' if on else '❌'} {label}", callback_data=f"adm:settoggle:{key}")])
     comp = get_setting("compensation_mode", "wallet")
     lines.append(f"سیاست خطای ساخت سرویس: <b>{'عودت خودکار به کیف پول' if comp == 'wallet' else 'بررسی دستی مدیر'}</b>")
@@ -1030,6 +1054,22 @@ async def _show_settings(q):
             shown = val[:40] if val else "—"
         lines.append(f"• <b>{esc(label)}</b>: <code>{esc(shown)}</code>")
         kb.append([InlineKeyboardButton(f"✏️ {label}", callback_data=f"adm:setedit:{key}")])
+    web_on = get_setting("web_panel_enabled", "0") == "1"
+    web_url = ""
+    base = (settings.PUBLIC_BASE_URL or "").rstrip("/")
+    if base:
+        web_url = f"{base}/admin"
+    web_label = f"{'✅' if web_on else '❌'} پنل وب مدیریت"
+    if web_on:
+        lines.append(f"🌐 پنل وب: <b>{'فعال' if web_url else 'فعال (PUBLIC_BASE_URL خالی است)'}</b>")
+        if web_url:
+            lines.append(f"   آدرس: <code>{esc(web_url)}</code>")
+    elif not get_setting("web_password_hash", ""):
+        lines.append("🌐 پنل وب: <b>غیرفعال</b> — با روشن‌کردن، اولین ورود صفحهٔ ساخت رمز را نشان می‌دهد.")
+    kb.append([InlineKeyboardButton(web_label, callback_data="adm:webtoggle")])
+    if web_on and web_url:
+        kb.append([InlineKeyboardButton("🔗 بازکردن پنل وب", url=web_url)])
+    kb.append([InlineKeyboardButton("🔑 تغییر نام کاربری/رمز پنل وب", callback_data="adm:webcred")])
     kb.append([InlineKeyboardButton("📣 ارسال همگانی", callback_data="adm:broadcast")])
     kb.append([InlineKeyboardButton("💾 دریافت بکاپ رمزنگاری‌شده دیتابیس", callback_data="adm:backup")])
     kb.append([InlineKeyboardButton("🔙 بازگشت", callback_data="adm:main")])
@@ -1202,10 +1242,46 @@ async def admin_media(update: Update, context: ContextTypes.DEFAULT_TYPE) -> boo
     return False
 
 
+async def _handle_web_credentials(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
+    """Consume the 'username password' message that sets web panel credentials."""
+    state = context.user_data.get("awaiting_web_cred")
+    if not state or not update.message:
+        return False
+    if update.effective_chat.type != "private":
+        return False
+    raw = (update.message.text or "").strip()
+    context.user_data.pop("awaiting_web_cred", None)
+    await _safe_delete_message(update.message)
+    from app.web import auth as web_auth
+
+    parts = raw.split(None, 1)
+    if len(parts) != 2:
+        await update.effective_chat.send_message(
+            "قالب درست نیست. مثال:\n<code>admin YourStrongPass123</code>", parse_mode="HTML")
+        return True
+    username, password = parts[0][:64], parts[1]
+    try:
+        web_auth.save_credentials(username, password)
+        web_auth.set_panel_enabled(True)
+    except web_auth.AuthError as exc:
+        await update.effective_chat.send_message(f"❌ {exc}")
+        return True
+    base = (settings.PUBLIC_BASE_URL or "").rstrip("/")
+    where = f"{base}/admin" if base else "http://<server-ip>:8080/admin"
+    await update.effective_chat.send_message(
+        f"✅ حساب پنل وب ساخته شد.\n👤 کاربر: <b>{esc(username)}</b>\n"
+        f"🌐 آدرس: <code>{where}</code>\n\nبرای امنیت، از این پس رمز را فقط از پنل تغییر دهید.",
+        parse_mode="HTML",
+    )
+    return True
+
+
 async def admin_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> bool:
     """Handle admin text input. Returns True if consumed."""
     if not is_admin(update.effective_user.id):
         return False
+    if await _handle_web_credentials(update, context):
+        return True
     msg = update.message
     admin_id = update.effective_user.id
     text = (msg.text or "").strip()
