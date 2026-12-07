@@ -86,6 +86,9 @@ class Settings:
     CALLBACK_ENABLED: bool = _env_bool("CALLBACK_ENABLED", True)
     CALLBACK_HOST: str = _env_str("CALLBACK_HOST", "0.0.0.0")
     CALLBACK_PORT: int = _env_int("CALLBACK_PORT", 8080)
+    # Allow the panel to be shown inside an iframe (reverse-proxy dashboards, demos).
+    # Off by default: clickjacking protection stays on unless the operator opts out.
+    WEB_PANEL_EMBEDDABLE: bool = _env_bool("WEB_PANEL_EMBEDDABLE", False)
 
     # Timeouts
     PANEL_TIMEOUT: float = _env_float("PANEL_TIMEOUT", 20.0)
