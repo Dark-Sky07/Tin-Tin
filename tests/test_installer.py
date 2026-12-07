@@ -77,9 +77,13 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(oct(env_file.stat().st_mode)[-3:], "600", ".env must be 0600")
 
         content = env_file.read_text(encoding="utf-8")
-        # secrets were generated
-        self.assertRegex(content, r"(?m)^SECRET_ENCRYPTION_KEY=.{20,}$")
-        self.assertRegex(content, r'(?m)^BACKUP_PASSWORD="?.{20,}"?$')
+        # A strong secret must always be present, whether generated or reused from a
+        # strong environment value (CI exports short ones on purpose).
+        secret = re.search(r'(?m)^SECRET_ENCRYPTION_KEY="?([^"\n]+)"?$', content).group(1)
+        backup = re.search(r'(?m)^BACKUP_PASSWORD="?([^"\n]+)"?$', content).group(1)
+        self.assertGreaterEqual(len(secret), 32, "encryption key must be strong")
+        self.assertGreaterEqual(len(backup), 24, "backup password must be strong")
+        self.assertNotIn(secret, ("ci-encryption-key", "test-encryption-key"))
         self.assertIn(f"sqlite:///{self.dir}/tintin.db", content)
         # migrations ran
         self.assertTrue((self.dir / "tintin.db").exists(), "database should be migrated")

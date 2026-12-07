@@ -417,6 +417,15 @@ setup_env() {
 
   local secret_key="${existing_secret:-${SECRET_ENCRYPTION_KEY:-}}"
   local backup_pass="${existing_backup:-${BACKUP_PASSWORD:-}}"
+  # Never inherit a weak secret (e.g. a shared CI value) from the environment.
+  if [[ -n "$secret_key" && ${#secret_key} -lt 32 ]]; then
+    warn "SECRET_ENCRYPTION_KEY محیطی کوتاه است؛ کلید قوی جدید ساخته می‌شود"
+    secret_key=""
+  fi
+  if [[ -n "$backup_pass" && ${#backup_pass} -lt 24 ]]; then
+    warn "BACKUP_PASSWORD محیطی کوتاه است؛ رمز قوی جدید ساخته می‌شود"
+    backup_pass=""
+  fi
   if [[ -z "$secret_key" ]]; then
     secret_key=$("$PY" -c 'import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())')
     ok "کلید رمزنگاری جدید ساخته شد (SECRET_ENCRYPTION_KEY)"
