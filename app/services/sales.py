@@ -485,9 +485,23 @@ async def verify_online_payment(
 
     if not verified.success:
         if not verified.retryable and gateway_name in ("zarinpal", "payir", "idpay"):
-            # Terminal negative verify from bank: mark failed so UI stops offering endless checks.
-            # (Keep pending for NextPay/Zibal/PayPing where callbacks may still arrive within window.)
-            pass
+            # Terminal negative verify from the bank: close the payment so the user stops
+            # being offered an endless "check again" button. Conditional on the current
+            # status so a callback that settled it in the meantime is never overwritten.
+            # (NextPay/Zibal/PayPing stay pending: their callbacks may still arrive.)
+            db = SessionLocal()
+            try:
+                db.execute(
+                    update(Payment)
+                    .where(Payment.id == payment_id, Payment.status.in_(("pending", "awaiting_review")))
+                    .values(status="failed", updated_at=_utcnow_naive())
+                )
+                db.commit()
+            except Exception as exc:      # never turn a verify into a 500
+                db.rollback()
+                log.warning("could not fail closed payment %s: %s", payment_id, exc)
+            finally:
+                db.close()
         return VerifyOutcome(True, False, verified, None, gateway=gateway_name, user_id=p_user_id)
 
     settle = confirm_payment(payment_id, ref_number=verified.ref_number or "", verify_extra=verified.extra)

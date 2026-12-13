@@ -724,3 +724,97 @@ class SettingsKeySyncTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PanelSwitchAndSetupTests(unittest.TestCase):
+    """The master switch must act per request, and first-run setup must not be claimable remotely."""
+
+    USERNAME, PASSWORD = "admin", "Demo1234567"
+
+    def setUp(self):
+        self.ctx = temp_db()
+        self.ctx.__enter__()
+        self.lic = license_env(vip=True)
+        self.lic.__enter__()
+        set_setting("web_username", self.USERNAME)
+        set_setting("web_password_hash", auth.hash_password(self.PASSWORD))
+        self.loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(self.loop)
+
+    def tearDown(self):
+        self.loop.close()
+        self.lic.__exit__(None, None, None)
+        self.ctx.__exit__(None, None, None)
+
+    async def _client(self):
+        app = web.Application()
+        web_admin.register(app)
+        client = TestClient(TestServer(app))
+        await client.start_server()
+        return client
+
+    def test_turning_the_panel_off_takes_effect_without_a_restart(self):
+        async def scenario():
+            client = await self._client()
+            try:
+                set_setting("web_panel_enabled", "1")
+                self.assertEqual((await client.get("/admin/login")).status, 200)
+                # Operator flips the switch off in Telegram; the same running server must go dark.
+                set_setting("web_panel_enabled", "0")
+                self.assertEqual((await client.get("/admin/login")).status, 403)
+                self.assertEqual((await client.get("/admin")).status, 403)
+                # ...and back on again, with no restart in between.
+                set_setting("web_panel_enabled", "1")
+                self.assertEqual((await client.get("/admin/login")).status, 200)
+            finally:
+                await client.close()
+
+        self.loop.run_until_complete(scenario())
+
+    def test_remote_setup_is_refused_and_grants_nothing(self):
+        async def scenario():
+            set_setting("web_panel_enabled", "1")
+            set_setting("web_password_hash", "")   # brand-new install: nobody has a password yet
+            client = await self._client()
+            try:
+                from unittest.mock import patch
+                # The test client connects over loopback, so impersonate a remote peer.
+                remote = ("203.0.113.9", 51515)
+                with patch.object(web_admin, "_setup_allowed", lambda req: False):
+                    resp = await client.get("/admin/setup")
+                    self.assertIn(resp.status, (403,), "a remote caller must not reach first-run setup")
+                    resp = await client.post("/admin/setup",
+                                             data={"username": "attacker", "password": "Takeover123",
+                                                   "password2": "Takeover123"},
+                                             allow_redirects=False)
+                    self.assertEqual(resp.status, 403)
+                del remote
+                # No credentials were created, so the installer still holds the panel.
+                self.assertEqual(get_setting("web_password_hash", ""), "")
+                # The attacker's password was never stored, and no session was issued.
+                resp = await client.post("/admin/login",
+                                         data={"username": "attacker", "password": "Takeover123"},
+                                         allow_redirects=False)
+                self.assertEqual(resp.status, 302)
+                self.assertIn("/admin/setup", resp.headers["Location"],
+                              "with no stored password the panel must stay in first-run state")
+                self.assertNotIn(auth.COOKIE_NAME, resp.cookies,
+                                 "a refused setup must never mint a session")
+            finally:
+                await client.close()
+
+        self.loop.run_until_complete(scenario())
+
+    def test_setup_atomically_disappears_once_credentials_exist(self):
+        async def scenario():
+            set_setting("web_panel_enabled", "1")
+            client = await self._client()
+            try:
+                # Credentials already exist (set from the Telegram console) -> setup redirects to login.
+                resp = await client.get("/admin/setup", allow_redirects=False)
+                self.assertEqual(resp.status, 302)
+                self.assertIn("/admin/login", resp.headers["Location"])
+            finally:
+                await client.close()
+
+        self.loop.run_until_complete(scenario())

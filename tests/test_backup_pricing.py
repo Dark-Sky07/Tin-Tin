@@ -157,3 +157,57 @@ class WalRestoreTests(unittest.TestCase):
                 self.assertEqual(check.execute("SELECT COUNT(*) FROM t").fetchone()[0], 1)
             finally:
                 check.close()
+
+
+class AtomicBackupTests(unittest.TestCase):
+    """A failed write must never leave a valid-looking but corrupt backup file."""
+
+    def setUp(self):
+        # A real file: the backup service snapshots a SQLite path, not a session.
+        self._tmp = tempfile.TemporaryDirectory()
+        self._db_path = Path(self._tmp.name) / "live.db"
+        conn = sqlite3.connect(self._db_path)
+        conn.execute("CREATE TABLE t (x INTEGER)")
+        conn.execute("INSERT INTO t VALUES (1)")
+        conn.commit()
+        conn.close()
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_interrupted_write_leaves_no_tntbak_behind(self):
+        from unittest.mock import patch
+
+        import app.services.backup as backup_mod
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp)
+            # Simulate the disk filling up half way through the snapshot write.
+            with patch.object(backup_mod.os, "replace", side_effect=OSError("No space left on device")):
+                with self.assertRaises(OSError):
+                    backup_mod.write_encrypted_backup(dest, self._db_path, passphrase="k" * 20)
+            leftovers = list(dest.glob("*.tntbak")) + list(dest.glob(".partial-*"))
+            self.assertEqual(leftovers, [], f"partial files must be cleaned up, found {leftovers}")
+
+    def test_successful_write_is_readable_and_private(self):
+        import os
+        import stat
+
+        from app.services.backup import decrypt_backup, write_encrypted_backup
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp)
+            path = write_encrypted_backup(dest, self._db_path, passphrase="k" * 20)
+            self.assertTrue(path.name.startswith("tintin_backup_"))
+            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode) & 0o077, 0, "backup must be 0600")
+            raw = decrypt_backup(path.read_bytes(), passphrase="k" * 20)
+            self.assertTrue(raw.startswith(b"SQLite format 3\x00"))
+
+    def test_rotation_never_deletes_the_last_backup(self):
+        from app.services.backup import rotate_backups, write_encrypted_backup
+
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp)
+            write_encrypted_backup(dest, self._db_path, passphrase="k" * 20)
+            self.assertEqual(rotate_backups(dest, keep=0), 0)
+            self.assertEqual(len(list(dest.glob("tintin_backup_*.tntbak"))), 1)

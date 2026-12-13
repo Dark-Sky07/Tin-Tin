@@ -68,21 +68,25 @@ def _session(request: web.Request) -> auth.Session:
 
 @web.middleware
 async def auth_middleware(request: web.Request, handler):
-    """Gate every /admin route behind a valid session cookie."""
+    """Gate every /admin route: master switch, then session cookie."""
     path = request.path
     if not path.startswith("/admin"):
         return await handler(request)
+
+    # Checked per request (not at server start) so "turn the panel off" takes effect
+    # immediately and a disabled panel really is dark.
+    if not auth.panel_enabled():
+        raise web.HTTPForbidden(text="پنل وب غیرفعال است. از کنسول تلگرام: تنظیمات ← پنل وب",
+                                content_type="text/html")
+
     if path in ("/admin/login", "/admin/setup"):
         return await handler(request)
 
     username, password_hash = auth.load_credentials()
     if not password_hash:
-        # no credentials yet → force the setup screen (still requires panel_enabled)
-        if not auth.panel_enabled():
-            raise web.HTTPForbidden(text="پنل وب غیرفعال است. از کنسول تلگرام: تنظیمات ← پنل وب",
-                                    content_type="text/html")
         if path != "/admin/setup":
             raise web.HTTPFound("/admin/setup")
+        return await handler(request)
 
     session = auth.read_session(request.cookies.get(auth.COOKIE_NAME), password_hash)
     if session is None:
@@ -120,6 +124,23 @@ def _request_is_secure(request: web.Request) -> bool:
     if forwarded:
         return forwarded == "https"
     return False
+
+
+_INSECURE_WARNED = False
+
+
+def _warn_once_if_plaintext(request: web.Request) -> None:
+    """Log once (not per request) when an admin logs in over plain HTTP.
+
+    Without TLS the admin password and the session cookie travel in clear text; the docs
+    say to use HTTPS, but a silent misconfiguration is worse than a loud one.
+    """
+    global _INSECURE_WARNED
+    if _INSECURE_WARNED or _request_is_secure(request):
+        return
+    _INSECURE_WARNED = True
+    log.warning("Web panel is served over plain HTTP (%s). Put it behind HTTPS: the admin "
+                "password and session cookie are otherwise sent in clear text.", request.host)
 
 
 def _cookie_samesite() -> str:
@@ -211,11 +232,36 @@ async def login_post(request: web.Request) -> web.Response:
         return _html(login_page(error=msg, username=username if user_ok else stored_user), 401)
 
     auth.clear_login_failures()
+    _warn_once_if_plaintext(request)
     token, session = auth.issue_session(stored_user, password_hash)
     resp = web.HTTPFound("/admin")
     _set_session_cookie(resp, request, token)
     log.info("Web panel: login from %s", request.remote)
     raise resp
+
+
+def _setup_allowed(request: web.Request) -> bool:
+    """Allow first-run setup only from the machine itself or a trusted proxy.
+
+    Otherwise anyone who reaches a freshly enabled panel before the owner does could
+    set the admin password and take the installation over.
+    """
+    if settings.WEB_PANEL_SETUP_TRUST_PROXY:
+        return True
+    peer = (request.transport.get_extra_info("peername") if request.transport else None) or ("", 0)
+    return peer[0] in ("127.0.0.1", "::1", "localhost")
+
+
+async def _reject_untrusted_setup(request: web.Request) -> web.Response | None:
+    if _setup_allowed(request):
+        return None
+    log.warning("Refused /admin/setup from %s: set the admin password from the Telegram "
+                "console (تنظیمات ← پنل وب ← تغییر رمز) or from the server itself.",
+                request.remote)
+    return _html(login_page(setup=True, error=(
+        "برای امنیت، ساخت حساب اولیه فقط از خود سرور یا کنسول تلگرام انجام می‌شود. "
+        "از ربات تلگرام: تنظیمات ← 🌐 پنل وب مدیریت ← 🔑 تغییر نام کاربری/رمز."
+    )), 403)
 
 
 async def setup_get(request: web.Request) -> web.Response:
@@ -224,6 +270,9 @@ async def setup_get(request: web.Request) -> web.Response:
         raise web.HTTPFound("/admin/login")
     if not auth.panel_enabled():
         return _response(403, "پنل وب غیرفعال است. از کنسول تلگرام: تنظیمات ← پنل وب")
+    blocked = await _reject_untrusted_setup(request)
+    if blocked is not None:
+        return blocked
     return _html(login_page(setup=True))
 
 
@@ -233,6 +282,9 @@ async def setup_post(request: web.Request) -> web.Response:
         raise web.HTTPFound("/admin/login")
     if not auth.panel_enabled():
         return _response(403, "پنل وب غیرفعال است.")
+    blocked = await _reject_untrusted_setup(request)
+    if blocked is not None:
+        return blocked
     form = await request.post()
     username = str(form.get("username", "")).strip()
     password = str(form.get("password", ""))
@@ -245,6 +297,7 @@ async def setup_post(request: web.Request) -> web.Response:
         return _html(login_page(setup=True, error=str(exc), username=username), 400)
 
     auth.clear_login_failures()
+    _warn_once_if_plaintext(request)
     username, password_hash = auth.load_credentials()
     token, _ = auth.issue_session(username, password_hash)
     resp = web.HTTPFound("/admin")
@@ -999,6 +1052,10 @@ async def health_json(request: web.Request) -> web.Response:
 # ───────────────────────────────────────────── registration ─────────────────────────────────
 async def root_redirect(request: web.Request) -> web.Response:
     """"/" is the address people type first; send them to the panel, not a bare 404."""
+    if not auth.panel_enabled():
+        # Do not advertise a disabled panel: a redirect to a 403 looks broken and leaks
+        # that an admin surface exists here.
+        return _response(404, "صفحه یافت نشد.")
     raise web.HTTPFound("/admin")
 
 

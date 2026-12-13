@@ -51,6 +51,22 @@ def clear_user_state(context: ContextTypes.DEFAULT_TYPE) -> None:
         context.user_data.pop(k, None)
 
 
+class _BadCallback(ValueError):
+    """Raised when callback_data carries a non-numeric id (crafted or corrupted)."""
+
+
+def _cb_int(raw: str) -> int:
+    """Parse an id out of callback_data without ever raising a bare ValueError.
+
+    callback_data is attacker-controlled (a user can craft any bytes in it), so every
+    id parse goes through here; the outer dispatcher turns it into a friendly reply.
+    """
+    try:
+        return int(str(raw).strip())
+    except (TypeError, ValueError) as exc:
+        raise _BadCallback(str(raw)[:32]) from exc
+
+
 def _now():
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
@@ -127,6 +143,18 @@ def _set_referral(user_id: int, code: str):
 
 
 async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    try:
+        await _menu_callback_inner(update, context)
+    except _BadCallback as exc:
+        # A crafted/incomplete callback_data must not surface a crash to the user.
+        log.warning("menu_callback: malformed callback_data id %r", exc)
+        try:
+            await update.callback_query.answer("این گزینه معتبر نیست؛ منو را دوباره باز کنید.", show_alert=True)
+        except Exception as answer_exc:
+            log.debug("could not answer malformed callback: %s", answer_exc)
+
+
+async def _menu_callback_inner(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     data = q.data or ""
     uid = q.from_user.id
@@ -154,7 +182,7 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             await _safe_edit(q, "🛒 پلن موردنظر را انتخاب کنید:", reply_markup=plans_kb(plans))
     elif data.startswith("buy:detail:"):
         parts = data.split(":")
-        plan = get_plan(int(parts[2]))
+        plan = get_plan(_cb_int(parts[2]))
         code = parts[3] if len(parts) > 3 and parts[3] != "-" else None
         if not plan:
             await _safe_edit(q, "پلن پیدا نشد.", reply_markup=back_kb("buy:list"))
@@ -172,7 +200,7 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         ])
         await _safe_edit(q, text, reply_markup=kb)
     elif data.startswith("buy:disc:"):
-        plan_id = int(data.split(":")[-1])
+        plan_id = _cb_int(data.split(":")[-1])
         if get_edition() != Edition.VIP:
             from app.licensing import require_vip
             await _safe_edit(q, require_vip("کد تخفیف"), reply_markup=back_kb(f"buy:detail:{plan_id}"))
@@ -181,7 +209,7 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await _safe_edit(q, "🎟 کد تخفیف خود را ارسال کنید (برای لغو /cancel بفرستید):", reply_markup=back_kb(f"buy:detail:{plan_id}"))
     elif data.startswith("buy:pay:"):
         parts = data.split(":")
-        plan_id = int(parts[2])
+        plan_id = _cb_int(parts[2])
         code = parts[3] if len(parts) > 3 and parts[3] != "-" else None
         quote = quote_price(plan_id, uid, code)
         if quote.error:
@@ -200,9 +228,9 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
     elif data.startswith("buy:gw:"):
         await checkout(update, context, data)
     elif data.startswith("pay:check:"):
-        await check_online_payment(update, context, int(data.split(":")[-1]))
+        await check_online_payment(update, context, _cb_int(data.split(":")[-1]))
     elif data.startswith("pay:receipt:"):
-        pid = int(data.split(":")[-1])
+        pid = _cb_int(data.split(":")[-1])
         db = SessionLocal()
         try:
             p = db.get(Payment, pid)
@@ -224,7 +252,19 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
             reply_markup=back_kb("menu:main"),
         )
     elif data.startswith("pay:baldopay:"):
-        pid = int(data.split(":")[-1])
+        pid = _cb_int(data.split(":")[-1])
+        # Ownership must be checked BEFORE settling: confirm_payment already debits the
+        # wallet, so settling first would let anyone spend another user's balance by
+        # replaying a callback token they saw in a forwarded message.
+        db = SessionLocal()
+        try:
+            owner = db.query(Payment.user_id).filter(Payment.id == pid).scalar()
+        finally:
+            db.close()
+        if owner != uid:
+            log.warning("pay:baldopay rejected: payment %s belongs to %s, caller %s", pid, owner, uid)
+            await q.answer("این پرداخت متعلق به شما نیست.", show_alert=True)
+            return
         settle = confirm_payment(pid)
         if settle.user_id != uid:
             await q.answer("این پرداخت متعلق به شما نیست.", show_alert=True)
@@ -235,11 +275,11 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         else:
             await _safe_edit(q, settle.message or "پرداخت کیف پول انجام نشد.", reply_markup=back_kb("wallet:main"))
     elif data.startswith("pay:refid:"):
-        pid = int(data.split(":")[-1])
+        pid = _cb_int(data.split(":")[-1])
         context.user_data["awaiting_payping_ref"] = pid
         await _safe_edit(q, f"🔢 کد پیگیری (refId) پی‌پینگ برای پرداخت #{pid} را ارسال کنید:", reply_markup=back_kb())
     elif data.startswith("pay:cancel:"):
-        pid = int(data.split(":")[-1])
+        pid = _cb_int(data.split(":")[-1])
         db = SessionLocal()
         try:
             p = db.get(Payment, pid)
@@ -294,7 +334,7 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         _, _, amount_s, gw = data.split(":", 3)
         await start_wallet_topup(q, context, uid, to_int(amount_s, 0), gw)
     elif data.startswith("wallet:tx"):
-        page = int(data.split(":")[-1]) if data.count(":") == 2 else 0
+        page = _cb_int(data.split(":")[-1]) if data.count(":") == 2 else 0
         await show_wallet_transactions(q, uid, page)
     elif data == "ref:main":
         if get_edition() != Edition.VIP:
@@ -344,7 +384,7 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["ticket_mode"] = {"ticket_id": None}
         await _safe_edit(q, "📝 موضوع و متن پیام خود را ارسال کنید (می‌توانید عکس هم بفرستید).\nبرای لغو /cancel بفرستید.", reply_markup=back_kb("sup:main"))
     elif data.startswith("sup:view:"):
-        tid = int(data.split(":")[-1])
+        tid = _cb_int(data.split(":")[-1])
         t, msgs = get_ticket(tid, uid)
         if not t:
             await _safe_edit(q, "تیکت یافت نشد.", reply_markup=back_kb("sup:main"))
@@ -360,11 +400,11 @@ async def menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
         rows.append([InlineKeyboardButton("🔙 پشتیبانی", callback_data="sup:main")])
         await _safe_edit(q, "\n\n".join(lines)[:4000], reply_markup=InlineKeyboardMarkup(rows))
     elif data.startswith("sup:reply:"):
-        tid = int(data.split(":")[-1])
+        tid = _cb_int(data.split(":")[-1])
         context.user_data["ticket_mode"] = {"ticket_id": tid}
         await _safe_edit(q, f"✏️ پیام خود را برای تیکت #{tid} ارسال کنید:", reply_markup=back_kb(f"sup:view:{tid}"))
     elif data.startswith("sup:close:"):
-        tid = int(data.split(":")[-1])
+        tid = _cb_int(data.split(":")[-1])
         set_ticket_status(tid, "closed", uid)
         await _safe_edit(q, "تیکت بسته شد.", reply_markup=back_kb("sup:main"))
     elif data.startswith("page:"):
@@ -395,7 +435,7 @@ async def checkout(update: Update, context: ContextTypes.DEFAULT_TYPE, data: str
     uid = q.from_user.id
     parts = data.split(":")
     # buy:gw:{plan_id}:{gateway}[:discount_code]
-    plan_id = int(parts[2])
+    plan_id = _cb_int(parts[2])
     gateway_name = parts[3]
     code = parts[4] if len(parts) > 4 and parts[4] != "-" else None
     quote = quote_price(plan_id, uid, code)
@@ -778,7 +818,7 @@ async def config_callback(update: Update, context: ContextTypes.DEFAULT_TYPE, da
     uid = q.from_user.id
     parts = data.split(":")
     action = parts[1]
-    cid = int(parts[2])
+    cid = _cb_int(parts[2])
     db = SessionLocal()
     try:
         cfg = db.get(UserConfig, cid)
@@ -958,7 +998,7 @@ async def renewal_callback(update: Update, context: ContextTypes.DEFAULT_TYPE, d
     uid = q.from_user.id
     parts = data.split(":")
     action = parts[1]
-    cid = int(parts[2])
+    cid = _cb_int(parts[2])
     db = SessionLocal()
     try:
         cfg = db.get(UserConfig, cid)
@@ -969,7 +1009,7 @@ async def renewal_callback(update: Update, context: ContextTypes.DEFAULT_TYPE, d
         db.close()
 
     if action == "plan":
-        plan_id = int(parts[3])
+        plan_id = _cb_int(parts[3])
         quote = quote_price(plan_id, uid)
         if quote.error:
             await _safe_edit(q, esc(quote.error), reply_markup=back_kb(f"cfg:renew:{cid}"))
@@ -984,7 +1024,7 @@ async def renewal_callback(update: Update, context: ContextTypes.DEFAULT_TYPE, d
             reply_markup=pay_methods_kb(methods, lambda m: f"ren:gw:{cid}:{plan_id}:{m}", f"cfg:renew:{cid}"),
         )
     elif action == "gw":
-        plan_id = int(parts[3])
+        plan_id = _cb_int(parts[3])
         gw = parts[4]
         quote = quote_price(plan_id, uid)
         if quote.error:

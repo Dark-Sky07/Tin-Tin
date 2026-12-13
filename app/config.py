@@ -47,7 +47,7 @@ class Settings:
     """Application settings loaded from environment."""
 
     # Version
-    VERSION: str = "1.3.1"
+    VERSION: str = "1.4.0"
 
     # Telegram
     BOT_TOKEN: str = _env_str("BOT_TOKEN", "")
@@ -89,6 +89,9 @@ class Settings:
     # Allow the panel to be shown inside an iframe (reverse-proxy dashboards, demos).
     # Off by default: clickjacking protection stays on unless the operator opts out.
     WEB_PANEL_EMBEDDABLE: bool = _env_bool("WEB_PANEL_EMBEDDABLE", False)
+    # First-run /admin/setup is loopback-only by default, so a freshly enabled panel cannot
+    # be claimed by whoever reaches it first. Set to true only behind a trusted proxy.
+    WEB_PANEL_SETUP_TRUST_PROXY: bool = _env_bool("WEB_PANEL_SETUP_TRUST_PROXY", False)
 
     # Timeouts
     PANEL_TIMEOUT: float = _env_float("PANEL_TIMEOUT", 20.0)

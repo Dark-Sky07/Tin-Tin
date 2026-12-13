@@ -213,5 +213,128 @@ class OrderStateMachineTests(unittest.IsolatedAsyncioTestCase):
         create_mock.assert_not_called()
 
 
+class RenewalTests(unittest.IsolatedAsyncioTestCase):
+    """A renewal must extend the service exactly as far as the customer paid for."""
+
+    GIB = 1024 ** 3
+
+    def setUp(self):
+        self._db = temp_db()
+        self._db.__enter__()
+        self._lic = license_env(vip=True)
+        self._lic.__enter__()
+        get_or_create_user(2001, "renewer", "Renewer")
+        db = SessionLocal()
+        try:
+            panel = Panel(name="p1", panel_type="marzban", base_url="https://p1.example", is_active=True)
+            db.add(panel)
+            db.add(Plan(name="Renew", price=100_000, days=30, traffic_gb=20, protocol="vless", is_active=True))
+            db.commit()
+            self.plan_id = db.query(Plan).first().id
+            self.panel_id = panel.id
+            cfg = UserConfig(
+                user_id=2001, panel_id=self.panel_id, panel_username="renewer",
+                plan_name="Renew", expire_at=None, traffic_gb=20, days=30, status="active",
+            )
+            db.add(cfg)
+            db.commit()
+            self.config_id = cfg.id
+            pay = Payment(user_id=2001, gateway="balance", amount=100_000, status="paid",
+                          extra={"plan_id": self.plan_id, "renew_config_id": self.config_id})
+            db.add(pay)
+            db.commit()
+            order = Order(payment_id=pay.id, user_id=2001, plan_id=self.plan_id,
+                          renew_config_id=self.config_id, idempotency_key="renew-1",
+                          status="provisioning", panel_username="renewer")
+            db.add(order)
+            db.commit()
+            self.order_id = order.id
+        finally:
+            db.close()
+
+    def tearDown(self):
+        self._lic.__exit__(None, None, None)
+        self._db.__exit__(None, None, None)
+
+    def _current_user(self, used_gb: float):
+        return PanelUser(
+            username="renewer", status="active",
+            data_limit=20 * self.GIB, used_traffic=int(used_gb * self.GIB),
+            expire_at=1_900_000_000, subscription_url="https://sub.example/x", links=[],
+        )
+
+    async def test_renewal_without_reset_does_not_shrink_the_quota(self):
+        """If the panel refuses reset_traffic, a customer at 18/20 GB must still end up
+        with 18 GB used + 20 GB added, not with only the 2 GB that were left."""
+        from app.services.renewals import provision_renewal
+
+        captured = {}
+
+        async def fake_operate(panel_id, action, **kw):
+            if action == "get_user":
+                return PanelResult(success=True, message="ok", user=self._current_user(18))
+            if action == "reset_traffic":
+                return PanelResult(success=False, message="panel said no")
+            if action == "update_user":
+                captured.update(kw)
+                return PanelResult(success=True, message="ok", user=self._current_user(0))
+            return PanelResult(success=True, message="ok")
+
+        with patch("app.services.renewals.PanelManager.operate_on_panel", side_effect=fake_operate):
+            res = await provision_renewal(self.order_id, self.config_id)
+
+        self.assertTrue(res.ok, res.message)
+        # remaining(2GB) + added(20GB) + still-counted usage(18GB) == 40GB
+        self.assertAlmostEqual(captured["traffic_gb"], 40.0, places=2)
+        db = SessionLocal()
+        try:
+            order = db.get(Order, self.order_id)
+            self.assertEqual(order.status, "active")
+            self.assertIn("without traffic reset", order.last_error or "")
+        finally:
+            db.close()
+
+    async def test_healthy_renewal_keeps_remaining_quota_plus_purchase(self):
+        from app.services.renewals import provision_renewal
+
+        captured = {}
+
+        async def fake_operate(panel_id, action, **kw):
+            if action == "get_user":
+                return PanelResult(success=True, message="ok", user=self._current_user(18))
+            if action == "reset_traffic":
+                return PanelResult(success=True, message="ok")
+            if action == "update_user":
+                captured.update(kw)
+                return PanelResult(success=True, message="ok", user=self._current_user(0))
+            return PanelResult(success=True, message="ok")
+
+        with patch("app.services.renewals.PanelManager.operate_on_panel", side_effect=fake_operate):
+            res = await provision_renewal(self.order_id, self.config_id)
+
+        self.assertTrue(res.ok, res.message)
+        self.assertAlmostEqual(captured["traffic_gb"], 22.0, places=2)  # 2 GB left + 20 GB
+
+    async def test_renewal_refuses_a_config_owned_by_someone_else(self):
+        from app.services.renewals import provision_renewal
+
+        db = SessionLocal()
+        try:
+            other = UserConfig(user_id=9999, panel_id=self.panel_id, panel_username="victim",
+                               plan_name="x", traffic_gb=1, days=30, status="active")
+            db.add(other)
+            db.commit()
+            victim_cfg = other.id
+        finally:
+            db.close()
+
+        called = AsyncMock()
+        with patch("app.services.renewals.PanelManager.operate_on_panel", called):
+            res = await provision_renewal(self.order_id, victim_cfg)
+        self.assertFalse(res.ok)
+        self.assertIn("مالکیت", res.message)
+        called.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
