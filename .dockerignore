@@ -1,0 +1,37 @@
+# Build context hygiene: the Dockerfile only needs app/, alembic/, alembic.ini and
+# requirements.txt. Anything else either bloats the build or leaks secrets into the
+# daemon's cache and layer history.
+.git
+.github
+.venv
+venv
+__pycache__
+*.py[cod]
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite3
+*.tntbak
+*.log
+.env
+.env.*
+!.env.example
+.secrets
+data
+backups
+vendor-keys
+tests
+docs
+deploy
+# scripts/ IS copied into the image (scripts/healthcheck.py is the HEALTHCHECK probe),
+# so it must stay in the build context. Keep it small: no venv/pyc/data files live there.
+*.md
+!README.md
+.DS_Store
+.idea
+.vscode
+.pytest_cache
+.coverage
+htmlcov
+google_drive

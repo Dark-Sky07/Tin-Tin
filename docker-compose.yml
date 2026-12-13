@@ -1,7 +1,7 @@
 services:
   bot:
     build: .
-    image: tintin-vpn-bot:1.4.0
+    image: tintin-vpn-bot:1.4.1
     container_name: tintin-bot
     restart: unless-stopped
     env_file:
@@ -30,7 +30,7 @@ services:
     tmpfs:
       - /tmp
     healthcheck:
-      test: ["CMD", "python", "-c", "import os,sys; sys.exit(0 if os.getenv('BOT_TOKEN') else 1)"]
+      test: ["CMD", "python", "scripts/healthcheck.py"]
       interval: 60s
       timeout: 10s
       retries: 3

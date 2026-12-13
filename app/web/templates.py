@@ -179,9 +179,12 @@ def page(*, title: str, body: str, active: str = "", user: str = "", csrf: str =
         f'<span class="ic">{icon}</span>{label}</a>'
         for href, icon, label in NAV
     )
-    flash_html = "".join(
-        f'<div class="flash {E(str(kind))}">{E(str(text))}</div>' for kind, text in (flashes or [])
-    )
+    def _flash(kind: str, text: str) -> str:
+        # Errors are announced by screen readers; they are the reason the page re-rendered.
+        role = ' role="alert"' if kind == "err" else ""
+        return f'<div class="flash {E(str(kind))}"{role}>{E(str(text))}</div>'
+
+    flash_html = "".join(_flash(kind, text) for kind, text in (flashes or []))
     return f"""<!doctype html>
 <html lang="fa" dir="rtl"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -229,12 +232,12 @@ def login_page(*, error: str = "", info: str = "", setup: bool = False, username
         title = "راه‌اندازی پنل مدیریت"
         sub = "یک‌بار نام کاربری و رمز عبور قوی تعیین کنید."
         fields = f"""
-        <label>نام کاربری</label>
-        <input name="username" value="{E(username or 'admin')}" autocomplete="username" required minlength="3">
-        <label>رمز عبور (حداقل ۱۰ کاراکتر)</label>
-        <input name="password" type="password" autocomplete="new-password" required minlength="10">
-        <label>تکرار رمز عبور</label>
-        <input name="password2" type="password" autocomplete="new-password" required minlength="10">
+        <label for="f-username">نام کاربری</label>
+        <input id="f-username" name="username" value="{E(username or 'admin')}" autocomplete="username" required minlength="3">
+        <label for="f-password">رمز عبور (حداقل ۱۰ کاراکتر)</label>
+        <input id="f-password" name="password" type="password" autocomplete="new-password" required minlength="10">
+        <label for="f-password2">تکرار رمز عبور</label>
+        <input id="f-password2" name="password2" type="password" autocomplete="new-password" required minlength="10">
         <button class="btn primary" type="submit">ساخت پنل و ورود</button>
         """
         action = "/admin/setup"
@@ -242,16 +245,16 @@ def login_page(*, error: str = "", info: str = "", setup: bool = False, username
         title = "ورود به پنل مدیریت"
         sub = "دسترسی فقط برای مدیران تلگرام مجاز است."
         fields = f"""
-        <label>نام کاربری</label>
-        <input name="username" value="{E(username)}" autocomplete="username" required>
-        <label>رمز عبور</label>
-        <input name="password" type="password" autocomplete="current-password" required>
+        <label for="f-username">نام کاربری</label>
+        <input id="f-username" name="username" value="{E(username)}" autocomplete="username" required>
+        <label for="f-password">رمز عبور</label>
+        <input id="f-password" name="password" type="password" autocomplete="current-password" required>
         <button class="btn primary" type="submit">ورود</button>
         """
         action = "/admin/login"
     msg = ""
     if error:
-        msg = f'<div class="flash err">{E(error)}</div>'
+        msg = f'<div class="flash err" role="alert">{E(error)}</div>'
     elif info:
         msg = f'<div class="flash info">{E(info)}</div>'
     return f"""<!doctype html>

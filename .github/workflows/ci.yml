@@ -37,8 +37,8 @@ jobs:
           pip install pyflakes
       - name: Byte-compile
         run: python -m compileall -q app alembic tests
-      - name: Lint (pyflakes, app only)
-        run: python -m pyflakes app
+      - name: Lint (pyflakes)
+        run: python -m pyflakes app scripts alembic
       - name: Lint installer (shellcheck)
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
@@ -65,3 +65,18 @@ jobs:
           name: doctor-report-py${{ matrix.python }}
           path: doctor-report.json
           retention-days: 7
+
+  docker:
+    name: Docker image builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # Proves the Dockerfile still builds and that .dockerignore does not exclude an
+      # input the image needs (a silent break here only shows up at deploy time).
+      - name: Build image
+        run: docker build -t tintin-vpn-bot:ci .
+      - name: Image starts its health probe
+        run: |
+          docker run --rm --entrypoint python tintin-vpn-bot:ci scripts/healthcheck.py \
+            && echo "probe said healthy (unexpected without a callback server)" \
+            || echo "probe correctly reported unhealthy for a stopped service"

@@ -126,3 +126,115 @@ class ReleaseHygieneTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DockerContextTests(unittest.TestCase):
+    """The build context must never carry secrets, and must still carry what we build."""
+
+    def setUp(self):
+        from pathlib import Path
+        self.root = Path(__file__).resolve().parent.parent
+        self.spec = (self.root / ".dockerignore").read_text(encoding="utf-8")
+
+    def _ignored(self, path: str) -> bool:
+        import fnmatch
+        parts = path.split("/")
+        hit = False
+        for line in self.spec.splitlines():
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            neg = line.startswith("!")
+            pat = (line[1:] if neg else line).rstrip("/")
+            candidates = ["/".join(parts[: i + 1]) for i in range(len(parts))]
+            if any(fnmatch.fnmatchcase(c, pat) for c in candidates):
+                hit = not neg
+        return hit
+
+    def test_secrets_never_enter_the_build_context(self):
+        for path in (".env", ".env.production", ".secrets/fernet.key", "data/tintin.db",
+                     "backups/tintin_backup_x.tntbak", ".venv/bin/python", ".git/config",
+                     "tintin.db-wal", "google_drive/token.json"):
+            self.assertTrue(self._ignored(path), f"{path} must be excluded from the Docker build context")
+
+    def test_build_inputs_are_not_excluded(self):
+        for path in ("app/main.py", "alembic.ini", "alembic/env.py", "requirements.txt",
+                     "alembic/versions/0005_payment_status_index.py",
+                     "scripts/healthcheck.py"):
+            self.assertFalse(self._ignored(path), f"{path} is needed to build the image")
+
+    def test_every_copied_path_survives_the_ignore_rules(self):
+        """Cross-check Dockerfile COPY sources against .dockerignore.
+
+        Docker cannot re-include a file whose parent directory was excluded, so a
+        `COPY scripts/...` next to a `scripts` ignore entry breaks the build only at
+        image-build time. Catch it at test time instead.
+        """
+        import re
+        dockerfile = (self.root / "Dockerfile").read_text(encoding="utf-8")
+        for line in dockerfile.splitlines():
+            m = re.match(r"\s*COPY\s+(?:--\S+\s+)*([^\s]+)", line)
+            if not m or m.group(1).startswith(("--", "$")):
+                continue
+            src = m.group(1)
+            if "*" in src or src in (".", "./"):
+                continue
+            src = src[2:] if src.startswith("./") else src
+            self.assertFalse(self._ignored(src),
+                             f"Dockerfile copies {src} but .dockerignore excludes it")
+
+    def test_healthcheck_runs_and_reports_a_dead_port(self):
+        """Import-time cleanliness is not enough: the probe must actually run.
+
+        A NameError inside the success path (`resp` left undefined) passed every
+        static check and only surfaced in CI, so execute the module for real.
+        """
+        import subprocess
+        import sys
+        env = {"CALLBACK_PORT": "59231", "PATH": "/usr/bin:/bin"}
+        run = subprocess.run([sys.executable, str(self.root / "scripts" / "healthcheck.py")],
+                             capture_output=True, text=True, timeout=60, env=env)
+        self.assertEqual(run.returncode, 1, f"nothing is listening on 59231, expected unhealthy: {run.stdout}{run.stderr}")
+        self.assertIn("nothing listening", run.stdout + run.stderr)
+        self.assertNotIn("Traceback", run.stderr)
+
+    def test_healthcheck_success_path_against_a_live_server(self):
+        import http.server
+        import subprocess
+        import sys
+        import threading
+
+        class Ok(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):                                   # noqa: N802 - stdlib naming
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"ok")
+
+            def log_message(self, *a):                           # silence the test run
+                pass
+
+        srv = http.server.HTTPServer(("127.0.0.1", 0), Ok)
+        port = srv.server_address[1]
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            run = subprocess.run([sys.executable, str(self.root / "scripts" / "healthcheck.py")],
+                                 capture_output=True, text=True, timeout=60,
+                                 env={"CALLBACK_PORT": str(port), "PATH": "/usr/bin:/bin"})
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        self.assertEqual(run.returncode, 0, f"a live /healthz must be healthy: {run.stdout}{run.stderr}")
+        self.assertIn("healthz: ok", run.stdout)
+        self.assertNotIn("Traceback", run.stderr)
+
+    def test_healthcheck_probes_the_running_process(self):
+        """An env-var check reports "healthy" for a dead bot; ask the service instead."""
+        dockerfile = (self.root / "Dockerfile").read_text(encoding="utf-8")
+        self.assertIn("scripts/healthcheck.py", dockerfile,
+                      "the container health check must call the real probe")
+        self.assertNotIn("os.getenv('BOT_TOKEN') else 1", dockerfile,
+                         "a BOT_TOKEN presence check cannot detect a crashed bot")
+        probe = (self.root / "scripts" / "healthcheck.py").read_text(encoding="utf-8")
+        self.assertIn("/healthz", probe, "the probe should hit the endpoint that does a DB round-trip")
+        self.assertNotIn("print(os.getenv", probe, "never echo secrets in health output")
