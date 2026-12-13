@@ -183,6 +183,51 @@ class DockerContextTests(unittest.TestCase):
             self.assertFalse(self._ignored(src),
                              f"Dockerfile copies {src} but .dockerignore excludes it")
 
+    def test_healthcheck_runs_and_reports_a_dead_port(self):
+        """Import-time cleanliness is not enough: the probe must actually run.
+
+        A NameError inside the success path (`resp` left undefined) passed every
+        static check and only surfaced in CI, so execute the module for real.
+        """
+        import subprocess
+        import sys
+        env = {"CALLBACK_PORT": "59231", "PATH": "/usr/bin:/bin"}
+        run = subprocess.run([sys.executable, str(self.root / "scripts" / "healthcheck.py")],
+                             capture_output=True, text=True, timeout=60, env=env)
+        self.assertEqual(run.returncode, 1, f"nothing is listening on 59231, expected unhealthy: {run.stdout}{run.stderr}")
+        self.assertIn("nothing listening", run.stdout + run.stderr)
+        self.assertNotIn("Traceback", run.stderr)
+
+    def test_healthcheck_success_path_against_a_live_server(self):
+        import http.server
+        import subprocess
+        import sys
+        import threading
+
+        class Ok(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):                                   # noqa: N802 - stdlib naming
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b"ok")
+
+            def log_message(self, *a):                           # silence the test run
+                pass
+
+        srv = http.server.HTTPServer(("127.0.0.1", 0), Ok)
+        port = srv.server_address[1]
+        t = threading.Thread(target=srv.serve_forever, daemon=True)
+        t.start()
+        try:
+            run = subprocess.run([sys.executable, str(self.root / "scripts" / "healthcheck.py")],
+                                 capture_output=True, text=True, timeout=60,
+                                 env={"CALLBACK_PORT": str(port), "PATH": "/usr/bin:/bin"})
+        finally:
+            srv.shutdown()
+            srv.server_close()
+        self.assertEqual(run.returncode, 0, f"a live /healthz must be healthy: {run.stdout}{run.stderr}")
+        self.assertIn("healthz: ok", run.stdout)
+        self.assertNotIn("Traceback", run.stderr)
+
     def test_healthcheck_probes_the_running_process(self):
         """An env-var check reports "healthy" for a dead bot; ask the service instead."""
         dockerfile = (self.root / "Dockerfile").read_text(encoding="utf-8")

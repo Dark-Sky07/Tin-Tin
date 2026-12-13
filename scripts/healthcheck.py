@@ -35,7 +35,7 @@ def _http_probe() -> bool | None:
     try:
         # Scheme is pinned to http and the host to loopback above, so the usual
         # "file:/" hazard behind B310 cannot occur here.
-        with urllib.request.urlopen(url, timeout=TIMEOUT):  # nosec B310 - literal loopback http URL only
+        with urllib.request.urlopen(url, timeout=TIMEOUT) as resp:  # nosec B310 - literal loopback http URL only
             return 200 <= resp.status < 300
     except urllib.error.HTTPError:
         return False                      # the process answered but the DB probe failed
