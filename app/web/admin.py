@@ -656,8 +656,8 @@ async def users(request: web.Request) -> web.Response:
     ) or "<tr><td colspan='10' class='muted'>کاربری پیدا نشد.</td></tr>"
     body = f"""
     <form class="card" method="get" action="/admin/users" style="display:flex;gap:10px;align-items:end;margin-bottom:12px">
-      <div><label>جستجو (نام، یوزرنیم، آیدی یا کد معرف)</label>
-        <input name="q" value="{E(search)}" placeholder="مثلاً 123456789"></div>
+      <div><label for="f-q">جستجو (نام، یوزرنیم، آیدی یا کد معرف)</label>
+        <input id="f-q" name="q" value="{E(search)}" placeholder="مثلاً 123456789"></div>
       <button class="btn primary" type="submit">جستجو</button>
     </form>
     <div class="card"><div class="table-wrap"><table>
@@ -755,11 +755,11 @@ async def plans(request: web.Request) -> web.Response:
     </table></div>
     <form class="row" method="post" action="/admin/plans" style="margin-top:14px">
       <input type="hidden" name="csrf" value="{E(session.csrf)}">
-      <div><label>نام پلن جدید</label><input name="name" required minlength="2"></div>
-      <div><label>قیمت (تومان)</label><input name="price" type="number" min="1000" required></div>
-      <div><label>مدت (روز)</label><input name="days" type="number" min="1" value="30" required></div>
-      <div><label>ترافیک (GB)</label><input name="traffic_gb" type="number" min="1" value="50" required></div>
-      <div><label>پروتکل</label><select name="protocol">
+      <div><label for="f-name">نام پلن جدید</label><input id="f-name" name="name" required minlength="2"></div>
+      <div><label for="f-price">قیمت (تومان)</label><input id="f-price" name="price" type="number" min="1000" required></div>
+      <div><label for="f-days">مدت (روز)</label><input id="f-days" name="days" type="number" min="1" value="30" required></div>
+      <div><label for="f-traffic_gb">ترافیک (GB)</label><input id="f-traffic_gb" name="traffic_gb" type="number" min="1" value="50" required></div>
+      <div><label for="f-protocol">پروتکل</label><select id="f-protocol" name="protocol">
         <option value="vless">vless</option><option value="vmess">vmess</option>
         <option value="trojan">trojan</option><option value="shadowsocks">shadowsocks</option>
       </select></div>
@@ -869,14 +869,18 @@ SECRET_FLAGS = [
 
 async def settings_page(request: web.Request) -> web.Response:
     session = _session(request)
-    rows = "".join(
-        f"<div><label>{E(label)}</label>"
-        + (f"<textarea name='{key}' rows='3'>{E(get_setting(key, ''))}</textarea></div>"
-           if kind == "textarea" else
-           f"<input name='{key}' type='{'number' if kind == 'number' else 'text'}' "
-           f"value='{E(get_setting(key, ''))}'></div>")
-        for key, label, kind, _ in EDITABLE_SETTINGS
-    )
+    def _field(key: str, label: str, kind: str) -> str:
+        # label[for] + input[id] so tapping the caption focuses the field (and screen
+        # readers announce them together).
+        fid = f"set-{key}"
+        head = f"<div><label for='{fid}'>{E(label)}</label>"
+        if kind == "textarea":
+            return f"{head}<textarea id='{fid}' name='{key}' rows='3'>{E(get_setting(key, ''))}</textarea></div>"
+        return (f"{head}<input id='{fid}' name='{key}' "
+                f"type='{'number' if kind == 'number' else 'text'}' "
+                f"value='{E(get_setting(key, ''))}'></div>")
+
+    rows = "".join(_field(key, label, kind) for key, label, kind, _ in EDITABLE_SETTINGS)
     toggles_html = "".join(
         f"<label class='inline'><input type='checkbox' name='{key}' value='1'"
         f"{' checked' if get_setting(key, '1') == '1' else ''}> {E(label)}</label>"
@@ -929,8 +933,8 @@ async def settings_page(request: web.Request) -> web.Response:
       <h3 style="margin-top:18px">تغییر رمز عبور</h3>
       <form method="post" action="/admin/settings/password" class="row">
         <input type="hidden" name="csrf" value="{E(session.csrf)}">
-        <div><label>رمز فعلی</label><input type="password" name="current" autocomplete="current-password" required></div>
-        <div><label>رمز جدید (حداقل ۱۰ کاراکتر)</label><input type="password" name="new" minlength="10" autocomplete="new-password" required></div>
+        <div><label for="pw-current">رمز فعلی</label><input id="pw-current" type="password" name="current" autocomplete="current-password" required></div>
+        <div><label for="pw-new">رمز جدید (حداقل ۱۰ کاراکتر)</label><input id="pw-new" type="password" name="new" minlength="10" autocomplete="new-password" required></div>
         <button class="btn primary" type="submit">تغییر رمز</button>
       </form>
       <p class="small muted">با تغییر رمز، همهٔ سشن‌های فعال فوراً باطل می‌شوند.</p>

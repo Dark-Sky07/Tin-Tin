@@ -331,10 +331,21 @@ def _sqlite_on_connect(dbapi_connection, _record) -> None:
         cursor.close()
 
 
+# SQLite serialises writers itself (WAL + busy_timeout), so a deeper pool than the
+# QueuePool default (5+10) is safe and prevents pool-exhaustion timeouts when several
+# users hit DB-backed handlers while an admin runs an expensive to_thread report.
+_POOL_ARGS = (
+    {"pool_size": 20, "max_overflow": 30, "pool_timeout": 30, "pool_pre_ping": True}
+    if IS_SQLITE else
+    {"pool_size": 10, "max_overflow": 20, "pool_timeout": 30, "pool_pre_ping": True,
+     "pool_recycle": 1800}
+)
+
 engine = create_engine(
     settings.DATABASE_URL,
     echo=False,
     connect_args={"check_same_thread": False, "timeout": 20} if IS_SQLITE else {},
+    **_POOL_ARGS,
 )
 if IS_SQLITE:
     from sqlalchemy import event

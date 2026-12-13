@@ -19,6 +19,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app
+COPY scripts/healthcheck.py ./scripts/healthcheck.py
 
 # Persisted volumes: SQLite DB, encrypted backups, auto-generated secret key
 VOLUME ["/app/data", "/app/backups", "/app/.secrets"]
@@ -32,7 +33,8 @@ RUN useradd --create-home --uid 10001 tintin \
     && chown -R tintin:tintin /app
 USER tintin
 
-HEALTHCHECK --interval=60s --timeout=10s --start-period=30s --retries=3 \
-    CMD python -c "import os,sys; sys.exit(0 if os.getenv('BOT_TOKEN') else 1)"
+# Ask the running process (real DB round-trip), not the environment.
+HEALTHCHECK --interval=60s --timeout=10s --start-period=40s --retries=3 \
+    CMD ["python", "scripts/healthcheck.py"]
 
 CMD ["python", "-m", "app.main"]
