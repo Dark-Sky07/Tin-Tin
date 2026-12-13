@@ -36,7 +36,9 @@ RestrictSUIDSGID=yes
 RestrictNamespaces=yes
 LockPersonality=yes
 MemoryDenyWriteExecute=yes
-ReadWritePaths=/opt/tintin
+# Only the mutable folders are writable: the code itself stays read-only even to the
+# service user, so a compromised process cannot rewrite its own sources.
+ReadWritePaths=/opt/tintin/data /opt/tintin/backups /opt/tintin/.secrets
 UMask=0077
 
 # Resource limits (raise if you broadcast to >100k users)

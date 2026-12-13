@@ -95,6 +95,18 @@ def _admin_badges(db) -> tuple[int, int, int]:
 
 
 async def admin_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    try:
+        await _admin_callback_inner(update, context)
+    except (ValueError, IndexError) as exc:
+        # Admin console callbacks embed ids; a malformed one is a no-op, not a crash.
+        log.warning("admin_callback: malformed callback_data (%s)", type(exc).__name__)
+        try:
+            await update.callback_query.answer("این گزینه معتبر نیست.", show_alert=True)
+        except Exception:
+            pass
+
+
+async def _admin_callback_inner(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     if not is_admin(q.from_user.id):
         await q.answer("دسترسی ندارید", show_alert=True)

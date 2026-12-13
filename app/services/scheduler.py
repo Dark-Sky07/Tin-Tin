@@ -1,8 +1,8 @@
 """Background jobs: order reconciliation, expiry alerts, auto-renew, license refresh, backups."""
 import asyncio
 import logging
+import threading
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
@@ -13,6 +13,10 @@ from app.services.orders import deliver_order_if_needed, provision_order, reconc
 from app.utils.texts import esc, format_toman
 
 log = logging.getLogger(__name__)
+
+# Guards against two backups writing the same file (the job runs hourly and a snapshot
+# of a large database can take longer than that).
+_BACKUP_RUNNING = threading.Lock()
 
 
 def _now():
@@ -181,15 +185,28 @@ async def job_daily_backup(context) -> None:
         return
     if not (settings.DATABASE_URL or "").startswith("sqlite"):
         return
+    # One backup at a time: on a large database a run can outlast the hourly tick, and
+    # two concurrent snapshots race on the same output name.
+    if not _BACKUP_RUNNING.acquire(blocking=False):
+        log.info("Daily backup skipped: previous run still in progress")
+        return
     try:
-        from app.services.backup import rotate_backups, write_encrypted_backup
-        dest = Path(get_setting("backup_dir", settings.BACKUP_DIR or "./backups"))
+        from app.services.backup import backup_directory, rotate_backups, write_encrypted_backup
+        dest = backup_directory()
         path = await asyncio.to_thread(write_encrypted_backup, dest)
         await asyncio.to_thread(rotate_backups, dest, 7)
         set_setting("last_backup_date", today)
+        set_setting("last_backup_status", "ok")
         log.info("Encrypted daily backup written: %s", path)
-    except Exception:
+    except Exception as exc:
+        # Remember the attempt. Otherwise a persistent failure (disk full, unwritable
+        # directory) retries every hour and leaves partial snapshots behind; one try per
+        # day plus a loud log is enough for the operator to notice in /diagnose.
+        set_setting("last_backup_date", today)
+        set_setting("last_backup_status", f"failed: {type(exc).__name__}")
         log.exception("Daily backup failed")
+    finally:
+        _BACKUP_RUNNING.release()
 
 
 def register_jobs(application) -> None:
@@ -197,7 +214,13 @@ def register_jobs(application) -> None:
     if jq is None:
         log.warning("JobQueue unavailable; install python-telegram-bot[job-queue] for scheduler tasks.")
         return
-    jq.run_repeating(job_reconcile, interval=max(30, settings.RECONCILE_MINUTES * 60), first=15, name="reconcile_orders")
-    jq.run_repeating(job_expiry_and_autorenew, interval=max(300, settings.EXPIRY_CHECK_MINUTES * 60), first=60, name="expiry_autorenew")
-    jq.run_repeating(job_license_refresh, interval=6 * 3600, first=120, name="license_refresh")
-    jq.run_repeating(job_daily_backup, interval=3600, first=180, name="daily_backup")
+    # max_instances=1: never overlap a slow run with the next tick (PTB defaults to 1 but
+    # being explicit documents the intent and survives a future default change).
+    jq.run_repeating(job_reconcile, interval=max(30, settings.RECONCILE_MINUTES * 60), first=15,
+                     name="reconcile_orders", job_kwargs={"max_instances": 1, "coalesce": True})
+    jq.run_repeating(job_expiry_and_autorenew, interval=max(300, settings.EXPIRY_CHECK_MINUTES * 60), first=60,
+                     name="expiry_autorenew", job_kwargs={"max_instances": 1, "coalesce": True})
+    jq.run_repeating(job_license_refresh, interval=6 * 3600, first=120,
+                     name="license_refresh", job_kwargs={"max_instances": 1, "coalesce": True})
+    jq.run_repeating(job_daily_backup, interval=3600, first=180,
+                     name="daily_backup", job_kwargs={"max_instances": 1, "coalesce": True})

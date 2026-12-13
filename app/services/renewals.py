@@ -53,9 +53,19 @@ async def provision_renewal(order_id: int, config_id: int) -> ProvisionResult:
     else:
         new_limit_gb = 0.0  # unlimited
 
-    # Reset usage first so remaining quota becomes the new baseline.
+    # Reset usage first so the remaining quota becomes the new baseline. If the reset
+    # fails we must NOT quietly hand the user less than they paid for: the new limit is
+    # raised to cover the usage that is still counted, and the failure is recorded for
+    # the operator instead of being swallowed.
+    reset_ok = True
     if add_gb > 0:
-        await PanelManager.operate_on_panel(panel_id, "reset_traffic", username=username)
+        reset = await PanelManager.operate_on_panel(panel_id, "reset_traffic", username=username)
+        reset_ok = bool(getattr(reset, "success", False))
+        if not reset_ok:
+            log.warning("Renewal of %s on panel %s: traffic reset failed (%s); "
+                        "adjusting the new limit instead", username, panel_id, reset.message)
+            used_gb = float(cur.user.used_traffic or 0) / GIB
+            new_limit_gb += used_gb
     upd = await PanelManager.operate_on_panel(
         panel_id, "update_user",
         username=username,
@@ -91,7 +101,9 @@ async def provision_renewal(order_id: int, config_id: int) -> ProvisionResult:
             .where(Order.id == order_id)
             .values(
                 panel_id=panel_id, panel_snapshot=snap, config_id=config_id,
-                status="active", attempts=Order.attempts + 1, last_error=None, updated_at=_utcnow_naive(),
+                status="active", attempts=Order.attempts + 1,
+                last_error=None if reset_ok else "renewed without traffic reset (limit adjusted)",
+                updated_at=_utcnow_naive(),
             )
         )
         db.commit()

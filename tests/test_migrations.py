@@ -31,7 +31,7 @@ class MigrationTests(unittest.TestCase):
             self.assertTrue({"used_gb", "last_synced", "auto_renew"}.issubset(cfg_cols))
             with engine.connect() as conn:
                 ver = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-                self.assertEqual(ver, "0004_orders")
+                self.assertEqual(ver, "0005_pay_status")
         finally:
             engine.dispose()
 
@@ -56,7 +56,7 @@ class MigrationTests(unittest.TestCase):
                 run_migrations(engine)
                 with engine.connect() as conn:
                     ver = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-                    self.assertEqual(ver, "0004_orders")
+                    self.assertEqual(ver, "0005_pay_status")
                     pwd, tok = conn.execute(text("SELECT password, api_token FROM panels")).one()
                     self.assertTrue(pwd.startswith("ENC::"))
                     self.assertTrue(tok.startswith("ENC::"))

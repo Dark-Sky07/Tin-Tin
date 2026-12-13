@@ -165,7 +165,8 @@ class Payment(Base):
     user_id = Column(Integer, ForeignKey("users.telegram_id"), nullable=False, index=True)
     gateway = Column(String(64), nullable=False)  # zarinpal/payir/card/crypto/...
     amount = Column(Float, nullable=False)
-    status = Column(String(32), default="pending")  # pending/paid/failed/expired
+    # pending/paid/failed/expired - indexed: reconciliation scans by status every few minutes
+    status = Column(String(32), default="pending", index=True)
     authority = Column(String(256), nullable=True)
     track_id = Column(String(256), nullable=True)
     provider_ref = Column(String(160), nullable=True, index=True)  # unique verified provider tx ref
@@ -307,17 +308,25 @@ class License(Base):
 IS_SQLITE = "sqlite" in settings.DATABASE_URL
 
 
+# WAL is a database-wide, persistent setting, so it only needs to be applied once.
+# Setting it on every connection would take a write lock on each checkout for no gain.
+_WAL_ENSURED = False
+
+
 def _sqlite_on_connect(dbapi_connection, _record) -> None:
     """SQLite ships with foreign keys OFF; without this every REFERENCES is decorative.
 
     Enforcing them turns a class of silent corruption (configs pointing at deleted
     users, orders whose payment vanished) into an error at write time.
     """
+    global _WAL_ENSURED
     cursor = dbapi_connection.cursor()
     try:
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.execute("PRAGMA busy_timeout=20000")   # wait for a competing writer
-        cursor.execute("PRAGMA journal_mode=WAL")     # readers no longer block the bot
+        if not _WAL_ENSURED:
+            mode = cursor.execute("PRAGMA journal_mode=WAL").fetchone()
+            _WAL_ENSURED = bool(mode) and str(mode[0]).lower() == "wal"
     finally:
         cursor.close()
 

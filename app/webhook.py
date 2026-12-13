@@ -168,12 +168,17 @@ class PaymentWebhookServer:
         app = web.Application(client_max_size=1024 * 1024)
         app.router.add_get("/healthz", self.healthz)
         app.router.add_route("*", "/callback/{gateway}", self.gateway_callback)
-        # Web admin panel: only active when enabled in the Telegram admin console.
-        if get_setting("web_panel_enabled", "0") == "1":
-            from app.web.admin import register as register_web_panel
+        # The panel is always mounted; every /admin request re-reads web_panel_enabled so
+        # turning it on/off in the Telegram console takes effect immediately (a start-time
+        # decision would leave a freshly enabled panel dark and a disabled one reachable
+        # until the next restart).
+        from app.web.admin import register as register_web_panel
 
-            register_web_panel(app)
+        register_web_panel(app)
+        if get_setting("web_panel_enabled", "0") == "1":
             logger.info("Web admin panel enabled at /admin")
+        else:
+            logger.info("Web admin panel mounted but disabled (web_panel_enabled=0)")
         return app
 
     def set_bot(self, bot) -> None:

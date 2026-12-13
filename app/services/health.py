@@ -153,13 +153,21 @@ def _check_database(report: HealthReport) -> None:
             conn.close()
     except Exception as exc:
         report.add("دیتابیس", FAIL, f"خطای باز/بازرسی: {type(exc).__name__}")
-    data_dir = Path(settings.BACKUP_DIR)
+    from app.database import get_setting
+    from app.services.backup import backup_directory
+
+    data_dir = backup_directory()
     backups = sorted(data_dir.glob("tintin_backup_*.tntbak"), key=lambda p: p.stat().st_mtime) if data_dir.exists() else []
+    last_status = (get_setting("last_backup_status", "") or "").strip()
     if not backups:
-        report.add("بکاپ", WARN, "هیچ فایل بکاپی در BACKUP_DIR یافت نشد")
+        report.add("بکاپ", WARN, f"هیچ فایل بکاپی در {data_dir} یافت نشد")
     else:
         age_days = (_now() - datetime.fromtimestamp(backups[-1].stat().st_mtime, tz=timezone.utc).replace(tzinfo=None)).days
         report.add("بکاپ", OK if age_days <= 2 else WARN, f"آخرین بکاپ {age_days} روز پیش ({len(backups)} فایل)")
+    if last_status.startswith("failed"):
+        # The scheduler records failures so a silently broken backup (disk full, bad path)
+        # shows up here instead of only in the log.
+        report.add("بکاپ خودکار", FAIL, f"آخرین اجرا ناموفق بود ({last_status})")
     try:
         db = SessionLocal()
         try:

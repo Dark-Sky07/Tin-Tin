@@ -70,6 +70,14 @@ def _backup_fernet(passphrase: str | None = None) -> Fernet:
     return Fernet(base64.urlsafe_b64encode(derived))
 
 
+def backup_directory() -> Path:
+    """Resolve the backup folder the same way for the writer and the health check."""
+    from app.database import get_setting
+
+    configured = (get_setting("backup_dir", "") or "").strip()
+    return Path(configured or settings.BACKUP_DIR or "./backups")
+
+
 def _clear_sidecars(path: Path) -> None:
     """Drop -wal / -shm / -journal next to a database file.
 
@@ -134,14 +142,29 @@ def create_encrypted_backup(db_path: Path | None = None, passphrase: str | None 
 
 
 def write_encrypted_backup(dest_dir: Path, db_path: Path | None = None, passphrase: str | None = None) -> Path:
+    """Write a backup atomically.
+
+    A half-written .tntbak (disk full, process killed) would otherwise sit there with a
+    valid-looking name, and rotation could later delete a good backup in its favour.
+    """
     dest_dir.mkdir(parents=True, exist_ok=True)
     buf, filename = create_encrypted_backup(db_path, passphrase)
     out = dest_dir / filename
-    out.write_bytes(buf.getvalue())
+    fd, tmp_name = tempfile.mkstemp(dir=str(dest_dir), prefix=".partial-", suffix=".tntbak")
+    tmp = Path(tmp_name)
     try:
-        os.chmod(out, 0o600)
-    except OSError:
-        pass
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(buf.getvalue())
+            fh.flush()
+            os.fsync(fh.fileno())
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        os.replace(tmp, out)
+    finally:
+        if tmp.exists():
+            tmp.unlink(missing_ok=True)
     return out
 
 
@@ -191,12 +214,16 @@ def restore_encrypted_backup(encrypted: bytes, target_path: Path | None = None, 
 
 
 def rotate_backups(dest_dir: Path, keep: int = 7) -> int:
-    files = sorted(dest_dir.glob("tintin_backup_*.tntbak"), key=lambda p: p.stat().st_mtime, reverse=True)
+    """Keep the newest `keep` backups (never fewer than one)."""
+    files = sorted(
+        (p for p in dest_dir.glob("tintin_backup_*.tntbak") if p.is_file()),
+        key=lambda p: p.stat().st_mtime, reverse=True,
+    )
     removed = 0
     for old in files[max(1, keep):]:
         try:
             old.unlink()
             removed += 1
-        except OSError:
-            pass
+        except OSError as exc:
+            log.warning("could not delete old backup %s: %s", old, exc)
     return removed
